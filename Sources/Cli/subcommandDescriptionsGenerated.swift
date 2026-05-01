@@ -35,6 +35,7 @@ let subcommandDescriptions = [
     ["  move-node-to-zone", "Move the focused window to a named zone"],
     ["  move-workspace-to-monitor", "Move workspace to monitor targeted by relative direction, by order, or by pattern."],
     ["  move", "Move the focused window in the given direction"],
+    ["  record-window-detected", "Persist recently performed window actions as an on-window-detected rule"],
     ["  reload-config", "Reload currently active config"],
     ["  resize", "Resize the focused window"],
     ["  split", "Split focused window"],

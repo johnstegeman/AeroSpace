@@ -74,6 +74,8 @@ extension CmdArgs {
                 command = MoveWorkspaceToMonitorCommand(args: self as! MoveWorkspaceToMonitorCmdArgs)
             case .meetingMode:
                 command = MeetingModeCommand(args: self as! MeetingModeCmdArgs)
+            case .recordWindowDetected:
+                command = RecordWindowDetectedCommand(args: self as! RecordWindowDetectedCmdArgs)
             case .reloadConfig:
                 command = ReloadConfigCommand(args: self as! ReloadConfigCmdArgs)
             case .resize:

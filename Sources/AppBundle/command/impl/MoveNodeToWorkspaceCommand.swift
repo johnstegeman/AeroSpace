@@ -24,7 +24,12 @@ struct MoveNodeToWorkspaceCommand: Command {
             case .direct(let name):
                 targetWorkspace = Workspace.get(byName: name.raw)
         }
-        return moveWindowToWorkspace(window, targetWorkspace, io, focusFollowsWindow: args.focusFollowsWindow, failIfNoop: args.failIfNoop)
+        let sourceWorkspace = window.nodeWorkspace
+        let result = moveWindowToWorkspace(window, targetWorkspace, io, focusFollowsWindow: args.focusFollowsWindow, failIfNoop: args.failIfNoop)
+        if case .direct(let name) = args.target.val, sourceWorkspace != targetWorkspace, result == .succ {
+            recordCapturedWindowAction("move-node-to-workspace \(name.raw)", for: window, env: env)
+        }
+        return result
     }
 }
 

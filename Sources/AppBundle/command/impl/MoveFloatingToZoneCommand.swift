@@ -49,6 +49,7 @@ struct MoveFloatingToZoneCommand: Command {
 
         window.setAxFrame(CGPoint(x: newX, y: newY), nil)
         ZoneMemory.shared.rememberZone(zoneName, for: window, profile: MonitorProfile([workspace.workspaceMonitor]))
+        recordCapturedWindowAction("move-floating-to-zone \(zoneName)", for: window, env: env)
         return .succ
     }
 }

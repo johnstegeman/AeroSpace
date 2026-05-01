@@ -16,6 +16,7 @@ struct MoveNodeToZoneCommand: Command {
         window.bind(to: binding.parent, adaptiveWeight: binding.adaptiveWeight, index: binding.index)
         binding.preferredMostRecentChildAfterBind?.markAsMostRecentChild()
         ZoneMemory.shared.rememberZone(zoneName, for: window, profile: MonitorProfile([workspace.workspaceMonitor]))
+        recordCapturedWindowAction("move-node-to-zone \(zoneName)", for: window, env: env)
         if args.noFocus { return .succ }
         return .from(bool: window.focusWindow())
     }

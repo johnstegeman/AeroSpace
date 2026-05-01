@@ -15,23 +15,41 @@ struct LayoutCommand: Command {
         if window.matchesDescription(targetDescription) { return .fail }
         switch targetDescription {
             case .h_accordion:
-                return changeTilingLayout(io, targetLayout: .accordion, targetOrientation: .h, window: window)
+                let result = changeTilingLayout(io, targetLayout: .accordion, targetOrientation: .h, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .v_accordion:
-                return changeTilingLayout(io, targetLayout: .accordion, targetOrientation: .v, window: window)
+                let result = changeTilingLayout(io, targetLayout: .accordion, targetOrientation: .v, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .h_tiles:
-                return changeTilingLayout(io, targetLayout: .tiles, targetOrientation: .h, window: window)
+                let result = changeTilingLayout(io, targetLayout: .tiles, targetOrientation: .h, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .v_tiles:
-                return changeTilingLayout(io, targetLayout: .tiles, targetOrientation: .v, window: window)
+                let result = changeTilingLayout(io, targetLayout: .tiles, targetOrientation: .v, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .accordion:
-                return changeTilingLayout(io, targetLayout: .accordion, targetOrientation: nil, window: window)
+                let result = changeTilingLayout(io, targetLayout: .accordion, targetOrientation: nil, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .tiles:
-                return changeTilingLayout(io, targetLayout: .tiles, targetOrientation: nil, window: window)
+                let result = changeTilingLayout(io, targetLayout: .tiles, targetOrientation: nil, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .stack:
-                return changeTilingLayout(io, targetLayout: .stack, targetOrientation: nil, window: window)
+                let result = changeTilingLayout(io, targetLayout: .stack, targetOrientation: nil, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .horizontal:
-                return changeTilingLayout(io, targetLayout: nil, targetOrientation: .h, window: window)
+                let result = changeTilingLayout(io, targetLayout: nil, targetOrientation: .h, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .vertical:
-                return changeTilingLayout(io, targetLayout: nil, targetOrientation: .v, window: window)
+                let result = changeTilingLayout(io, targetLayout: nil, targetOrientation: .v, window: window)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env) }
+                return result
             case .tiling:
                 guard let parent = window.parent else { return .fail }
                 switch parent.cases {
@@ -44,12 +62,14 @@ struct LayoutCommand: Command {
                     case .workspace(let workspace):
                         window.lastFloatingSize = try await window.getAxSize() ?? window.lastFloatingSize
                         try await window.relayoutWindow(on: workspace, forceTile: true)
+                        recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env)
                         return .succ
                 }
             case .floating:
                 let workspace = target.workspace
                 window.bindAsFloatingWindow(to: workspace)
                 if let size = window.lastFloatingSize { window.setAxFrame(nil, size) }
+                recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: window, env: env)
                 return .succ
         }
     }

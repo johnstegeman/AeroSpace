@@ -139,6 +139,9 @@ let move_help_generated = """
 let reload_config_help_generated = """
     USAGE: reload-config [-h|--help] [--no-gui] [--dry-run]
     """
+let record_window_detected_help_generated = """
+    USAGE: record-window-detected [-h|--help] [--window-id <window-id>] [--dry-run]
+    """
 let resize_help_generated = """
     USAGE: resize [-h|--help] [--window-id <window-id>] (smart|smart-opposite|width|height) [+|-]<number>
     """

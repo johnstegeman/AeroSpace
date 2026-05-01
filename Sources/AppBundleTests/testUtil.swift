@@ -64,6 +64,7 @@ func setUpWorkspacesForTests() {
     TestApp.shared.focusedWindow = nil
     TestApp.shared.windows = []
     broadcastEventForTesting = nil
+    resetCapturedWindowActionsForTests()
 }
 
 struct FakeMonitor: Monitor {
