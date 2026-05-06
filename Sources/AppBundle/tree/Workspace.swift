@@ -531,6 +531,7 @@ extension Workspace {
         if shouldRestoreZoneMemory {
             restoreWindowPlacementsAfterZoneActivation()
         }
+        logZoneSnapshotTelemetry(in: self, reason: "zone-activated")
     }
 
     @MainActor

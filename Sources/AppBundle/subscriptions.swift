@@ -14,6 +14,9 @@ private struct Subscriber {
 private struct ZoneEventSnapshot: Equatable {
     let layout: String
     let windowCount: Int
+    let weight: Double
+    let minX: Double
+    let width: Double
 }
 
 @MainActor
@@ -136,15 +139,25 @@ func broadcastZoneStateChangesIfNeeded() {
         let oldSnapshots = lastZoneEventSnapshotsByWorkspace[workspaceName] ?? [:]
         let newSnapshots = current[workspaceName] ?? [:]
         let orderedZoneNames = zoneEventSnapshotOrder(forWorkspaceNamed: workspaceName, oldSnapshots: oldSnapshots, newSnapshots: newSnapshots)
+        var didChange = false
         for zoneName in orderedZoneNames {
             let oldSnapshot = oldSnapshots[zoneName]
             guard let newSnapshot = newSnapshots[zoneName] else { continue }
+            if oldSnapshot != newSnapshot {
+                didChange = true
+            }
             if oldSnapshot?.layout != newSnapshot.layout {
                 broadcastEvent(.zoneLayoutChanged(workspace: workspaceName, zoneName: zoneName, layout: newSnapshot.layout))
             }
             if oldSnapshot?.windowCount != newSnapshot.windowCount {
                 broadcastEvent(.zoneWindowCountChanged(workspace: workspaceName, zoneName: zoneName, windowCount: newSnapshot.windowCount))
             }
+        }
+        if didChange,
+           let workspace = Workspace.all.first(where: { $0.name == workspaceName }),
+           !workspace.zoneContainers.isEmpty
+        {
+            logZoneSnapshotTelemetry(in: workspace, reason: "zone-state-changed")
         }
     }
 }
@@ -153,7 +166,13 @@ func broadcastZoneStateChangesIfNeeded() {
 private func currentZoneEventSnapshotsByWorkspace() -> [String: [String: ZoneEventSnapshot]] {
     Dictionary(uniqueKeysWithValues: Workspace.all.map { workspace in
         let snapshots = Dictionary(uniqueKeysWithValues: snapshotZones(in: workspace).map {
-            ($0.zoneId, ZoneEventSnapshot(layout: $0.layout, windowCount: $0.windowCount))
+            ($0.zoneId, ZoneEventSnapshot(
+                layout: $0.layout,
+                windowCount: $0.windowCount,
+                weight: $0.weight,
+                minX: $0.minX,
+                width: $0.width
+            ))
         })
         return (workspace.name, snapshots)
     })
