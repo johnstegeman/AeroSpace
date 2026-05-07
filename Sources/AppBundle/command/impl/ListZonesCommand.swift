@@ -100,7 +100,8 @@ func snapshotZones(in workspace: Workspace) -> [ZoneSnapshot] {
     return workspace.activeZoneDefinitions.compactMap { def in
         let zoneName = def.id
         guard let zone = workspace.zoneContainers[zoneName] else { return nil }
-        let zoneRect = workspace.theoreticalZoneRect(for: zoneName)
+        let zoneRect = zone.lastAppliedLayoutPhysicalRect
+            ?? workspace.theoreticalZoneRect(for: zoneName)
             ?? Rect(topLeftX: visibleRect.topLeftX, topLeftY: visibleRect.topLeftY, width: 0, height: visibleRect.height)
         return ZoneSnapshot(
             workspace: workspace.name,

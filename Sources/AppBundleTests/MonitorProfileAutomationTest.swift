@@ -84,6 +84,31 @@ final class MonitorProfileAutomationTest: XCTestCase {
         XCTAssertFalse(hiddenWorkspace.zoneContainers.isEmpty)
     }
 
+    func testGcMonitorsRebuildsActiveZonesWhenUltrawideGeometryChanges() async {
+        let halfUltrawide = FakeMonitor(width: 2560, height: 1080, name: "AG493UG7R4", monitorAppKitNsScreenScreensId: 1, isMain: true)
+        let fullUltrawide = FakeMonitor.ultrawide
+        let workspace = Workspace.get(byName: "1")
+
+        setTestMonitorsOverride([halfUltrawide])
+        XCTAssertTrue(halfUltrawide.setActiveWorkspace(workspace))
+        XCTAssertTrue(workspace.focusWorkspace())
+        workspace.ensureZoneContainers(for: halfUltrawide)
+
+        let originalWeightTotal = workspace.activeZoneDefinitions
+            .compactMap { workspace.zoneContainers[$0.id]?.getWeight(.h) }
+            .reduce(0, +)
+        XCTAssertEqual(originalWeightTotal, halfUltrawide.visibleRect.width, accuracy: 0.001)
+
+        setTestMonitorsOverride([fullUltrawide])
+        await gcMonitors()
+
+        let rebuiltWeightTotal = workspace.activeZoneDefinitions
+            .compactMap { workspace.zoneContainers[$0.id]?.getWeight(.h) }
+            .reduce(0, +)
+        XCTAssertEqual(rebuiltWeightTotal, workspace.workspaceMonitor.visibleRect.width, accuracy: 0.001)
+        XCTAssertEqual(workspace.activeZoneProfile, MonitorProfile([workspace.workspaceMonitor]))
+    }
+
     func testGcMonitorsFocusedWorkspaceFollowsRemovedFocusedMonitorWithoutLosingRememberedSplit() async {
         let ultrawide = FakeMonitor.ultrawide
         let laptop = FakeMonitor(width: 1920, height: 1080, topLeftX: 3440, name: "Laptop", monitorAppKitNsScreenScreensId: 2)

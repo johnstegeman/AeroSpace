@@ -376,6 +376,20 @@ extension Workspace {
     }
 
     @MainActor
+    private func zoneGeometryMatches(_ monitor: Monitor) -> Bool {
+        guard !zoneContainers.isEmpty else { return true }
+        let currentProfile = MonitorProfile([monitor])
+        guard activeZoneProfile == nil || activeZoneProfile == currentProfile else { return false }
+        let totalWeight = activeZoneDefinitions
+            .compactMap { zoneContainers[$0.id]?.getWeight(.h) }
+            .reduce(0, +)
+        let expectedWidth = monitor.visibleRectPaddedByOuterGaps.width
+        guard totalWeight > 0, expectedWidth > 0 else { return true }
+        let widthRatio = totalWeight / expectedWidth
+        return widthRatio >= 0.9 && widthRatio <= 1.1
+    }
+
+    @MainActor
     func currentLiveZoneDefinitions() -> [ZoneDefinition] {
         let defs = activeZoneDefinitions
         guard !defs.isEmpty else { return config.zones.zones }
@@ -461,7 +475,7 @@ extension Workspace {
         let shouldHaveZones = monitor.isUltrawide && !zonesDisabledByProfile
         if shouldHaveZones && zoneContainers.isEmpty {
             activateZones(monitorWidth: monitor.visibleRect.width)
-        } else if shouldHaveZones && !zoneContainers.isEmpty && force {
+        } else if shouldHaveZones && !zoneContainers.isEmpty && (force || !zoneGeometryMatches(monitor)) {
             if meetingModeSnapshot != nil {
                 rebuildZoneContainers(
                     for: monitor,
