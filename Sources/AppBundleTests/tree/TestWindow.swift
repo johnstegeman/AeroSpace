@@ -4,6 +4,7 @@ import AppKit
 final class TestWindow: Window, CustomStringConvertible {
     private var _rect: Rect?
     private let customTitle: String?
+    var isMacosMinimizedForTests: Bool = false
 
     @MainActor
     private init(
@@ -50,6 +51,11 @@ final class TestWindow: Window, CustomStringConvertible {
         get async { // redundant async. todo create bug report to Swift
             customTitle ?? description
         }
+    }
+
+    @MainActor
+    override var isMacosMinimized: Bool {
+        get async throws { isMacosMinimizedForTests }
     }
 
     @MainActor override func getAxRect() async throws -> Rect? { // todo change to not Optional

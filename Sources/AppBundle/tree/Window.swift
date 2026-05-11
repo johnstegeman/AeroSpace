@@ -9,6 +9,7 @@ open class Window: TreeNode, Hashable {
     var noOuterGapsInFullscreen: Bool = false
     var layoutReason: LayoutReason = .standard
     var lastPlacementRecord: WindowPlacementRecord? = nil
+    var lastMacosMinimizedWorkspaceName: String? = nil
 
     @MainActor
     init(id: UInt32, _ app: any AbstractApp, lastFloatingSize: CGSize?, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat, index: Int) {
@@ -62,6 +63,23 @@ extension Window {
     @MainActor
     func bindAsFloatingWindow(to workspace: Workspace) -> BindingData? {
         bind(to: workspace, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+    }
+
+    @MainActor
+    func rememberWorkspaceBeforeMacosMinimize() {
+        if let workspaceName = nodeWorkspace?.name {
+            lastMacosMinimizedWorkspaceName = workspaceName
+        }
+    }
+
+    @MainActor
+    func macosMinimizeRestoreWorkspace(fallback defaultWorkspace: Workspace) -> Workspace {
+        lastMacosMinimizedWorkspaceName.map(Workspace.get(byName:)) ?? defaultWorkspace
+    }
+
+    @MainActor
+    func clearRememberedMacosMinimizedWorkspace() {
+        lastMacosMinimizedWorkspaceName = nil
     }
 
     func asMacWindow() -> MacWindow { self as! MacWindow }

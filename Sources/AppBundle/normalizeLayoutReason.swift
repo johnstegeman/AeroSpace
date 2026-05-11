@@ -34,9 +34,13 @@ private func _normalizeLayoutReason(workspace: Workspace, windows: [Window]) asy
                     case isMacosFullscreen:
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: workspace.macOsNativeFullscreenWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
-                    case isMacosMinimized:
-                        window.layoutReason = .macos(prevParentKind: parent.kind)
-                        window.bind(to: macosMinimizedWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+                case isMacosMinimized:
+                    window.layoutReason = .macos(prevParentKind: parent.kind)
+                    // Startup only has guessed placement for dock-minimized windows, so don't persist it.
+                    if !isStartup {
+                        window.rememberWorkspaceBeforeMacosMinimize()
+                    }
+                    window.bind(to: macosMinimizedWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
                     case isMacosWindowOfHiddenApp:
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: workspace.macOsNativeHiddenAppsWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
@@ -51,11 +55,19 @@ private func _normalizeLayoutReason(workspace: Workspace, windows: [Window]) asy
 }
 
 @MainActor
-func exitMacOsNativeUnconventionalState(window: Window, prevParentKind: NonLeafTreeNodeKind, workspace: Workspace) async throws {
+func exitMacOsNativeUnconventionalState(window: Window, prevParentKind: NonLeafTreeNodeKind, workspace defaultWorkspace: Workspace) async throws {
+    let isRestoringFromMacosMinimize = window.parent?.kind == .macosMinimizedWindowsContainer
+    let rememberedWorkspace = isRestoringFromMacosMinimize ? window.lastMacosMinimizedWorkspaceName : nil
+    let workspace = isRestoringFromMacosMinimize
+        ? window.macosMinimizeRestoreWorkspace(fallback: defaultWorkspace)
+        : defaultWorkspace
+    let shouldSyncFocusToRestoredWorkspace =
+        isRestoringFromMacosMinimize && isNativeFocusedWindow(window)
+
     window.layoutReason = .standard
     switch prevParentKind {
-        case .workspace:
-            window.bindAsFloatingWindow(to: workspace)
+    case .workspace:
+        window.bindAsFloatingWindow(to: workspace)
         case .tilingContainer:
             if !workspace.zoneContainers.isEmpty,
                let profile = workspace.activeZoneProfile,
@@ -66,9 +78,25 @@ func exitMacOsNativeUnconventionalState(window: Window, prevParentKind: NonLeafT
             } else {
                 try await window.relayoutWindow(on: workspace, forceTile: true)
             }
-        case .macosPopupWindowsContainer: // Since the window was minimized/fullscreened it was mistakenly detected as popup. Relayout the window
-            try await window.relayoutWindow(on: workspace)
-        case .macosMinimizedWindowsContainer, .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer: // wtf case, should never be possible. But If encounter it, let's just re-layout window
-            try await window.relayoutWindow(on: workspace)
+    case .macosPopupWindowsContainer: // Since the window was minimized/fullscreened it was mistakenly detected as popup. Relayout the window
+        try await window.relayoutWindow(on: workspace)
+    case .macosMinimizedWindowsContainer, .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer: // wtf case, should never be possible. But If encounter it, let's just re-layout window
+        try await window.relayoutWindow(on: workspace)
+    }
+
+    if isRestoringFromMacosMinimize {
+        // Dock restore updates native focus before the window is rebound to its remembered workspace.
+        if shouldSyncFocusToRestoredWorkspace {
+            _ = window.focusWindow()
+        }
+        telemetryLog("window.macosMinimizeRestored", payload: compactTelemetry(
+            ("windowId", .int(Int(window.windowId))),
+            ("appBundleId", telemetryString(window.app.rawAppBundleId)),
+            ("restoreWorkspace", telemetryString(workspace.name)),
+            ("fallbackWorkspace", telemetryString(defaultWorkspace.name)),
+            ("rememberedWorkspace", telemetryString(rememberedWorkspace)),
+            ("usedRememberedWorkspace", .bool(rememberedWorkspace != nil && rememberedWorkspace != defaultWorkspace.name)),
+        ))
+        window.clearRememberedMacosMinimizedWorkspace()
     }
 }

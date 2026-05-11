@@ -492,7 +492,7 @@ extension Workspace {
                 meetingModeSnapshot = nil
                 deactivateZones(saveAssignments: false)
             } else {
-                deactivateZones()
+                deactivateZones(preserveGeometry: !zonesDisabledByProfile && !monitor.isUltrawide)
             }
         }
     }
@@ -520,9 +520,12 @@ extension Workspace {
         zoneDefinitions: [ZoneDefinition] = config.zones.zones,
         shouldRestoreZoneMemory: Bool = true
     ) {
+        for case let container as TilingContainer in rootTilingContainer.children where container.isZoneContainer {
+            container.isZoneContainer = false
+        }
         activeZoneProfile = MonitorProfile([workspaceMonitor])
         activeZoneDefinitions = zoneDefinitions
-        savedRootOrientation = rootTilingContainer.orientation
+        savedRootOrientation = savedRootOrientation ?? rootTilingContainer.orientation
         rootTilingContainer.changeOrientation(.h)
         rootTilingContainer.layout = .tiles
         for def in activeZoneDefinitions {
@@ -545,6 +548,7 @@ extension Workspace {
         if shouldRestoreZoneMemory {
             restoreWindowPlacementsAfterZoneActivation()
         }
+        normalizeContainers()
         logZoneSnapshotTelemetry(in: self, reason: "zone-activated")
     }
 
@@ -579,7 +583,7 @@ extension Workspace {
     }
 
     @MainActor
-    private func deactivateZones(saveAssignments: Bool = true) {
+    private func deactivateZones(saveAssignments: Bool = true, preserveGeometry: Bool = false) {
         let previousZoneCount = activeZoneDefinitions.count
         let previousPresetName = activeZonePresetName
         if saveAssignments, let profile = activeZoneProfile {
@@ -595,21 +599,26 @@ extension Workspace {
         activeZoneProfile = nil
         let orderedZoneNames = activeZoneDefinitions.map(\.id)
         activeZoneDefinitions = []
-        for zoneName in orderedZoneNames {
-            guard let zone = zoneContainers[zoneName] else { continue }
-            for child in zone.children {
-                child.bind(to: rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+        if preserveGeometry {
+            zoneContainers = [:]
+        } else {
+            for zoneName in orderedZoneNames {
+                guard let zone = zoneContainers[zoneName] else { continue }
+                for child in zone.children {
+                    child.bind(to: rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+                }
+                zone.unbindFromParent()
             }
-            zone.unbindFromParent()
-        }
-        zoneContainers = [:]
-        rootTilingContainer.layout = config.defaultRootContainerLayout
-        if let saved = savedRootOrientation {
-            rootTilingContainer.changeOrientation(saved)
-            savedRootOrientation = nil
+            zoneContainers = [:]
+            rootTilingContainer.layout = config.defaultRootContainerLayout
+            if let saved = savedRootOrientation {
+                rootTilingContainer.changeOrientation(saved)
+                savedRootOrientation = nil
+            }
         }
         telemetryLog("zone.deactivated", payload: compactTelemetry(
             ("monitorName", .string(workspaceMonitor.name)),
+            ("preserveGeometry", .bool(preserveGeometry)),
             ("presetName", telemetryString(previousPresetName)),
             ("workspace", .string(name)),
             ("zoneCount", .int(previousZoneCount))

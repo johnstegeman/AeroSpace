@@ -16,6 +16,11 @@ struct MacosNativeMinimizeCommand: Command {
         let newState: Bool = try await !window.isMacosMinimized
         window.asMacWindow().setNativeMinimized(newState)
         if newState { // minimize
+            guard let parent = window.parent else {
+                return .fail(io.err(windowIsntPartOfTree(window)))
+            }
+            window.layoutReason = .macos(prevParentKind: parent.kind)
+            window.rememberWorkspaceBeforeMacosMinimize()
             window.bind(to: macosMinimizedWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
             return .succ
         } else { // unminimize

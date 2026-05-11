@@ -45,6 +45,7 @@ extension [Command] {
     @MainActor
     func runCmdSeq(_ env: CmdEnv, _ io: sending CmdIo) async throws -> Int32ExitCode {
         var exitCode = Int32ExitCode(rawValue: EXIT_CODE_ZERO)
+        await syncFocusCacheWithNativeFocusIfNeeded(commandSource: env.commandSource)
         for command in self {
             let stdoutStart = io.stdout.count
             let stderrStart = io.stderr.count

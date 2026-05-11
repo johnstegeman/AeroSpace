@@ -18,6 +18,7 @@ enum KnownBundleId: String, Equatable {
     case screenstudio = "com.timpler.screenstudio"
     case slack = "com.tinyspeck.slackmacgap"
     case steam = "com.valvesoftware.steam.helper"
+    case vivaldi = "com.vivaldi.Vivaldi"
     case wezterm = "com.github.wez.wezterm"
     case xcode = "com.apple.dt.Xcode"
     case zenBrowser = "app.zen-browser.zen"
