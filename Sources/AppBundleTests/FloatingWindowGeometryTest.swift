@@ -1,6 +1,8 @@
 @testable import AppBundle
+import Common
 import AppKit
 import XCTest
+import Testing
 
 @MainActor
 final class FloatingWindowGeometryTest: XCTestCase {
@@ -11,7 +13,7 @@ final class FloatingWindowGeometryTest: XCTestCase {
     func testRefreshLastFloatingSizeUsesCurrentRect() {
         let window = TestWindow.new(
             id: 1,
-            parent: focus.workspace,
+            parent: globalFocus.workspace.floatingWindowsContainer,
             rect: Rect(topLeftX: 40, topLeftY: 320, width: 240, height: 120),
         )
         window.lastFloatingSize = CGSize(width: 240, height: 360)
@@ -24,12 +26,12 @@ final class FloatingWindowGeometryTest: XCTestCase {
 
     func testRestoreFloatingWindowTopLeftClampsWithRefreshedSizeInsteadOfStaleSize() {
         let workspaceRect = Rect(topLeftX: 0, topLeftY: 30, width: 1440, height: 900)
-        let proportionalPosition = CGPoint(x: 0.4, y: 0.9)
+        let proportionalPosition = Point(x: 0.4, y: 0.9)
         let staleSize = CGSize(width: 240, height: 320)
 
         let window = TestWindow.new(
             id: 2,
-            parent: focus.workspace,
+            parent: globalFocus.workspace.floatingWindowsContainer,
             rect: Rect(topLeftX: 100, topLeftY: 760, width: 240, height: 120),
         )
         window.lastFloatingSize = staleSize

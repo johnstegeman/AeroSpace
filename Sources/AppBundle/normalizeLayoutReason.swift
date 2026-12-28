@@ -28,7 +28,7 @@ import Common
         let isMacosFullscreen = state == .nativeFullscreen
         let isMacosMinimized = state == .nativeMinimized
         let isMacosWindowOfHiddenApp = !isMacosFullscreen && !isMacosMinimized &&
-            !config.automaticallyUnhideMacosHiddenApps && window.macAppUnsafe.nsApp.isHidden
+            !config.automaticallyUnhideMacosHiddenApps && ((window.app as? MacApp)?.nsApp.isHidden ?? false)
         switch window.layoutReason {
             case .standard:
                 guard let parent = window.windowParentCases else { continue }
@@ -58,7 +58,7 @@ import Common
     workspace defaultWorkspace: Workspace,
     _ cm: CancellationMode,
 ) async throws {
-    let isRestoringFromMacosMinimize = window.parent?.kind == .macosMinimizedWindowsContainer
+    let isRestoringFromMacosMinimize = window.windowParentCases?.kind == .macosMinimizedWindowsContainer
     let rememberedWorkspace = isRestoringFromMacosMinimize ? window.lastMacosMinimizedWorkspaceName : nil
     let workspace = isRestoringFromMacosMinimize
         ? window.macosMinimizeRestoreWorkspace(fallback: defaultWorkspace)
@@ -95,7 +95,7 @@ import Common
             _ = window.focusWindow()
         }
         telemetryLog("window.macosMinimizeRestored", payload: compactTelemetry(
-            ("windowId", .int(Int(window.windowId))),
+            ("windowId", .int(Int(window.windowId.rawId))),
             ("appBundleId", telemetryString(window.app.rawAppBundleId)),
             ("restoreWorkspace", telemetryString(workspace.name)),
             ("fallbackWorkspace", telemetryString(defaultWorkspace.name)),

@@ -21,7 +21,7 @@ struct CmdEnv: Sendable {
     static let defaultEnv: CmdEnv = .init()
 
     consuming func withFocus(_ focus: LiveFocus) -> Self {
-        return switch globalFocus.asLeaf {
+        return switch focus.asLeaf {
             case .window(let wd): withWindowId(wd.windowId)
             case .emptyWorkspace(let ws): withWorkspaceName(ws.name)
         }

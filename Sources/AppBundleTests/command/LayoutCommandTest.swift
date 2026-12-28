@@ -1,4 +1,3 @@
-+++++++ kukzvqnz 922f1a90 "feat: introduce named zones for widescreen monitors" (rebased revision)
 @testable import AppBundle
 import Common
 import Testing
@@ -503,31 +502,3 @@ struct LayoutCommandTest {
         assertEquals(root.layoutDescription, .h_tiles([.window(1), .window(2)]))
     }
 }
-%%%%%%% diff from: kukzvqnz 922f1a90 "feat: introduce named zones for widescreen monitors" (parents of rebased revision)
-\\\\\\\        to: mntpuypu 97339209 "Handle Phi PiP windows across workspaces" (rebased revision)
-+@testable import AppBundle
-+import Common
-+import XCTest
-+
-+@MainActor
-+final class LayoutCommandTest: XCTestCase {
-+    override func setUp() async throws { setUpWorkspacesForTests() }
-+
-+    func testLayoutStackTogglesBackToTiles() async throws {
-+        let workspace = Workspace.getOrCreate(byName: name)
-+        workspace.rootTilingContainer.apply {
-+            assertEquals(TestWindow.new(id: 1, parent: $0).focusWindow(), true)
-+            TestWindow.new(id: 2, parent: $0)
-+        }
-+
-+        let command = parseCommand("layout stack tiles").cmdOrDie as! LayoutCommand
-+
-+        let firstResult = try await command.run(.defaultEnv, .emptyStdin)
-+        assertEquals(firstResult.exitCode.rawValue, 0)
-+        assertEquals(workspace.rootTilingContainer.layoutDescription, .stack([.window(1), .window(2)]))
-+
-+        let secondResult = try await command.run(.defaultEnv, .emptyStdin)
-+        assertEquals(secondResult.exitCode.rawValue, 0)
-+        assertEquals(workspace.rootTilingContainer.layoutDescription, .h_tiles([.window(1), .window(2)]))
-+    }
-+}

@@ -240,7 +240,7 @@ struct ConfigTest {
 
         assertEquals(
             parseConfig("foo = 1.0").strErrors,
-            ["[ERROR] foo: Unsupported TOML type: Double"],
+            ["[ERROR] foo: Unknown top-level key"],
         )
 
         assertEquals(
@@ -291,7 +291,7 @@ struct ConfigTest {
             [workspace-to-monitor-force-assignment]
                 workspace_name_1 = 1                            # Sequence number of the monitor (from left to right, 1-based indexing)
                 workspace_name_2 = 'main'                       # main monitor
-                workspace_name_3 = 'secondary'                  # non-main monitor (in case when there are only two monitors)
+                workspace_name_3 = 'secondary'                  # non-main monitor (in case when there are only two globalSortedMonitorInfos)
                 workspace_name_4 = 'built-in'                   # case insensitive regex substring
                 workspace_name_5 = '^built-in retina display$'  # case insensitive regex match
                 workspace_name_6 = ['secondary', 1]             # you can specify multiple patterns. The first matching pattern will be used

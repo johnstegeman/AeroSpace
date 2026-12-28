@@ -480,6 +480,7 @@ enum LayoutDescription: Equatable {
     case v_tiles([LayoutDescription])
     case h_accordion([LayoutDescription])
     case v_accordion([LayoutDescription])
+    case stack([LayoutDescription])
     case floatingWindowsContainer([LayoutDescription])
     case window(OpaqueWindowId)
     case macosPopupWindowsContainer

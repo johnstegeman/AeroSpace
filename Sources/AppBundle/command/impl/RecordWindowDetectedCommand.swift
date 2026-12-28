@@ -73,16 +73,16 @@ private func buildWindowDetectedCallback(appId: String, commands: [String]) thro
     var matcher = LegacyWindowDetectedCallbackMatcher()
     matcher.appId = appId
     callback.matcher = .legacy(matcher)
-    var parsedCommands: [any Command] = []
+    var shells: [Shell<any Command>] = []
     for raw in commands {
-        switch parseCommand(raw, allowExecAndForget: true, allowEval: false).toResult() {
-            case .success(let command):
-                parsedCommands.append(command)
-            case .failure:
+        switch parseCommand(raw, allowExecAndForget: true, allowEval: false) {
+            case .cmd(let shell):
+                shells.append(shell)
+            default:
                 throw RecordWindowDetectedError.invalidCapturedCommand(raw)
         }
     }
-    callback.rawRun = .newCompound(parsedCommands, Shell<any Command>.seq)
+    callback.rawRun = Shell<any Command>.newCompound(shells, Shell.seq)
     return callback
 }
 
@@ -96,7 +96,7 @@ private func callbackAlreadyExists(in rawToml: String, callback: WindowDetectedC
 }
 
 @MainActor
-private func resolveWritableConfigUrlForRecordedRule() -> Result<URL, String> {
+private func resolveWritableConfigUrlForRecordedRule() -> Res<URL, String> {
     if configUrl != defaultConfigUrl {
         return .success(configUrl)
     }
@@ -112,7 +112,7 @@ private func resolveWritableConfigUrlForRecordedRule() -> Result<URL, String> {
 }
 
 @MainActor
-private func loadConfigTextForRecordedRule(at targetUrl: URL) -> Result<String, String> {
+private func loadConfigTextForRecordedRule(at targetUrl: URL) -> Res<String, String> {
     if FileManager.default.fileExists(atPath: targetUrl.path) {
         do {
             let content = try String(contentsOf: targetUrl, encoding: .utf8)
@@ -120,7 +120,7 @@ private func loadConfigTextForRecordedRule(at targetUrl: URL) -> Result<String, 
             if parsed.errors.isEmpty {
                 return .success(content)
             } else {
-                return .failure("record-window-detected: can't update \(targetUrl.path) because it has config errors:\n\(parsed.errors.map(\.description(.error)).joined(separator: "\n"))")
+                return .failure("record-window-detected: can't update \(targetUrl.path) because it has config errors:\n\(parsed.errors.map { $0.description(.error) }.joined(separator: "\n"))")
             }
         } catch {
             return .failure("record-window-detected: failed to read \(targetUrl.path): \(error.localizedDescription)")
@@ -156,7 +156,7 @@ private func tomlStringLiteral(_ value: String) -> String {
         .replacingOccurrences(of: "\r", with: "\\r") + "\""
 }
 
-private enum RecordWindowDetectedError: Error, LocalizedError {
+private enum RecordWindowDetectedError: Error {
     case invalidCapturedCommand(String)
 }
 

@@ -191,7 +191,7 @@ extension TilingContainer {
     }
 
     @MainActor
-    fileprivate func layoutStack(_ point: CGPoint, width: CGFloat, height: CGFloat, virtual: Rect, _ context: LayoutContext) async throws {
+    fileprivate func layoutStack(_ point: Point, width: CGFloat, height: CGFloat, virtual: Rect, _ context: LayoutContext) async throws {
         let activeChild = mostRecentChild
         for child in children where child !== activeChild {
             try await child.layoutRecursive(point, width: width, height: height, virtual: virtual, context)

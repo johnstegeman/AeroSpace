@@ -1,5 +1,6 @@
 @testable import AppBundle
 import AppKit
+import Testing
 
 extension TilingContainer {
     @MainActor

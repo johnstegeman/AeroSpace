@@ -1,19 +1,20 @@
 @testable import AppBundle
 import Common
 import XCTest
+import Testing
 
 @MainActor
 final class MeetingModeCommandTest: XCTestCase {
     override func setUp() async throws {
         setUpWorkspacesForTests()
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        XCTAssertTrue(FakeMonitor.ultrawide.setActiveWorkspace(focus.workspace))
+        XCTAssertTrue(FakeMonitor.ultrawide.setVisibleWorkspace(globalFocus.workspace))
     }
 
     func testParseMeetingModeCommand() {
-        testParseCommandSucc("meeting-mode on", MeetingModeCmdArgs(rawArgs: []).with(\.action, .initialized(.on)))
-        testParseCommandSucc("meeting-mode off", MeetingModeCmdArgs(rawArgs: []).with(\.action, .initialized(.off)))
-        testParseCommandSucc("meeting-mode toggle", MeetingModeCmdArgs(rawArgs: []).with(\.action, .initialized(.toggle)))
+        testParseSingleCommandSucc("meeting-mode on", MeetingModeCmdArgs(rawArgs: []).with(\.action, .initialized(.on)))
+        testParseSingleCommandSucc("meeting-mode off", MeetingModeCmdArgs(rawArgs: []).with(\.action, .initialized(.off)))
+        testParseSingleCommandSucc("meeting-mode toggle", MeetingModeCmdArgs(rawArgs: []).with(\.action, .initialized(.toggle)))
         testParseCommandFail(
             "meeting-mode",
             msg: "ERROR: Argument '(on|off|toggle)' is mandatory",
@@ -22,7 +23,7 @@ final class MeetingModeCommandTest: XCTestCase {
     }
 
     func testMeetingModeOnOff_appliesPresetRoutesConfiguredAppsAndRestoresPreviousZones() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         config.zones.zones = [
             ZoneDefinition(id: "chat", width: 0.2, layout: .tiles),
             ZoneDefinition(id: "main", width: 0.6, layout: .tiles),
@@ -49,7 +50,7 @@ final class MeetingModeCommandTest: XCTestCase {
         let support = TestWindow.new(id: 2, parent: try XCTUnwrap(workspace.zoneContainers["main"]), app: supportApp)
         let other = TestWindow.new(id: 3, parent: try XCTUnwrap(workspace.zoneContainers["tools"]), app: otherApp)
         XCTAssertTrue(browser.focusWindow())
-        let io = CmdIo(stdin: .emptyStdin)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
 
         let onResult = try await enableMeetingMode(on: workspace, monitor: FakeMonitor.ultrawide, io)
         XCTAssertEqual(onResult.rawValue, 0)
@@ -69,10 +70,10 @@ final class MeetingModeCommandTest: XCTestCase {
     }
 
     func testMeetingMode_forceRebuildKeepsMeetingModeActive() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         config.meeting = MeetingConfig(preset: nil, appIds: ["com.example.dia"], supportAppIds: [], meetingZone: "center", supportZone: "right")
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
-        let io = CmdIo(stdin: .emptyStdin)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
 
         _ = try await enableMeetingMode(on: workspace, monitor: FakeMonitor.ultrawide, io)
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide, force: true)
@@ -82,7 +83,7 @@ final class MeetingModeCommandTest: XCTestCase {
     }
 
     func testMeetingMode_restorePreservesPerZoneLeafOrder() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         config.meeting = MeetingConfig(preset: nil, appIds: ["com.example.placeholder"], supportAppIds: [], meetingZone: "center", supportZone: "right")
         config.zones.zones = [
             ZoneDefinition(id: "left", width: 0.34, layout: .tiles),
@@ -95,7 +96,7 @@ final class MeetingModeCommandTest: XCTestCase {
         let second = TestWindow.new(id: 2, parent: center)
         let third = TestWindow.new(id: 3, parent: center)
         XCTAssertTrue(second.focusWindow())
-        let io = CmdIo(stdin: .emptyStdin)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
 
         _ = try await enableMeetingMode(on: workspace, monitor: FakeMonitor.ultrawide, io)
         _ = disableMeetingMode(on: workspace, io)
@@ -105,12 +106,12 @@ final class MeetingModeCommandTest: XCTestCase {
     }
 
     func testMeetingMode_updatesAndRestoresActivePresetName() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         config.zonePresets["meeting"] = ZonePreset(zones: workspace.currentLiveZoneDefinitions())
         config.meeting = MeetingConfig(preset: "meeting", appIds: [], supportAppIds: [], meetingZone: "center", supportZone: "right")
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         activeZonePresetName = "balanced"
-        let io = CmdIo(stdin: .emptyStdin)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
 
         _ = try await enableMeetingMode(on: workspace, monitor: FakeMonitor.ultrawide, io)
         XCTAssertEqual(activeZonePresetName, "meeting")
@@ -120,9 +121,9 @@ final class MeetingModeCommandTest: XCTestCase {
     }
 
     func testMeetingMode_activatesConfiguredWorkspace() async throws {
-        let currentWorkspace = focus.workspace
+        let currentWorkspace = globalFocus.workspace
         let targetWorkspace = Workspace.getOrCreate(byName: "2")
-        XCTAssertTrue(FakeMonitor.ultrawide.setActiveWorkspace(currentWorkspace))
+        XCTAssertTrue(FakeMonitor.ultrawide.setVisibleWorkspace(currentWorkspace))
         config.meeting = MeetingConfig(
             preset: nil,
             workspace: "2",
@@ -134,19 +135,19 @@ final class MeetingModeCommandTest: XCTestCase {
         targetWorkspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
 
         let command = MeetingModeCommand(args: MeetingModeCmdArgs(rawArgs: []).with(\.action, .initialized(.on)))
-        let result = try await command.run(.defaultEnv, CmdIo(stdin: .emptyStdin))
+        let result = try await command.run(.defaultEnv, CmdIoImpl.emptyStdinIgnoringOut)
 
         XCTAssertEqual(result.rawValue, 0)
-        XCTAssertEqual(focus.workspace.name, "2")
+        XCTAssertEqual(globalFocus.workspace.name, "2")
         XCTAssertNotNil(targetWorkspace.meetingModeSnapshot)
     }
 
     func testMeetingMode_disconnectClearsSnapshotAndRestoresPresetName() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         config.meeting = MeetingConfig(preset: nil, appIds: ["com.example.dia"], supportAppIds: [], meetingZone: "center", supportZone: "right")
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         activeZonePresetName = "balanced"
-        let io = CmdIo(stdin: .emptyStdin)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
 
         _ = try await enableMeetingMode(on: workspace, monitor: FakeMonitor.ultrawide, io)
         workspace.ensureZoneContainers(for: FakeMonitor.standard)

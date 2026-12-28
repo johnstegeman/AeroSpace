@@ -177,6 +177,13 @@ extension PersistedWorld {
                 let prevRoot = workspace.rootTilingContainer // Save prevRoot into a variable to avoid it being garbage collected earlier than needed
                 potentialOrphans.append((workspace, prevRoot.allLeafWindowsRecursive))
                 let prevRootIndex = prevRoot.unbindFromParent().index
+                // The persisted tree doesn't know about zones: drop the stale zone containers so that they are
+                // rebuilt by ensureZoneContainers below
+                workspace.zoneContainers = [:]
+                workspace.activeZoneDefinitions = []
+                workspace.activeZoneProfile = nil
+                workspace.savedZoneWeights = nil
+                workspace.focusModeZone = nil
                 restoreTreeRecursive(persistedWorkspace.rootTilingNode, parent: workspace, index: prevRootIndex)
             }
         }
@@ -195,6 +202,9 @@ extension PersistedWorld {
             _ = topLeftCornerToMonitorInfo[monitor.topLeftCorner]?
                 .singleOrNil()?
                 .setVisibleWorkspace(Workspace.getOrCreate(byName: monitor.visibleWorkspace))
+        }
+        for workspace in Workspace.all {
+            workspace.ensureZoneContainers(for: workspace.workspaceMonitorInfo, force: true)
         }
         if focusedWindow?.focusWindow() != true {
             _ = focusedMonitor.visibleWorkspace.focusWorkspace()

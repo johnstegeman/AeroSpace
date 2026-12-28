@@ -2,14 +2,15 @@
 import Common
 import Foundation
 import XCTest
+import Testing
 
 @MainActor
 final class RecordWindowDetectedCommandTest: XCTestCase {
     override func setUp() async throws { setUpWorkspacesForTests() }
 
     func testParse() {
-        testParseCommandSucc("record-window-detected", RecordWindowDetectedCmdArgs(rawArgs: []))
-        testParseCommandSucc(
+        testParseSingleCommandSucc("record-window-detected", RecordWindowDetectedCmdArgs(rawArgs: []))
+        testParseSingleCommandSucc(
             "record-window-detected --window-id 42 --dry-run",
             RecordWindowDetectedCmdArgs(rawArgs: []).with(\.windowId, 42).with(\.dryRun, true)
         )
@@ -21,10 +22,11 @@ final class RecordWindowDetectedCommandTest: XCTestCase {
 
         let window = TestWindow.new(id: 1, parent: Workspace.getOrCreate(byName: "a").rootTilingContainer)
         _ = window.focusWindow()
-        let env = CmdEnv.defaultEnv.with(\.commandSource, .hotkey)
+        var env = CmdEnv.defaultEnv
+        env.commandSource = .hotkey
         _ = try await LayoutCommand(args: LayoutCmdArgs(rawArgs: [], toggleBetween: [.floating])).run(env, .emptyStdin)
 
-        let io = CmdIo(stdin: .emptyStdin)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
         let result = try await RecordWindowDetectedCommand(args: RecordWindowDetectedCmdArgs(rawArgs: []).with(\.dryRun, true)).run(.defaultEnv, io)
 
         assertEquals(result, .succ)
@@ -46,7 +48,8 @@ final class RecordWindowDetectedCommandTest: XCTestCase {
         let workspace = Workspace.getOrCreate(byName: "a")
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
         _ = window.focusWindow()
-        let manualEnv = CmdEnv.defaultEnv.with(\.commandSource, .hotkey)
+        var manualEnv = CmdEnv.defaultEnv
+        manualEnv.commandSource = .hotkey
 
         _ = try await MoveNodeToWorkspaceCommand(args: MoveNodeToWorkspaceCmdArgs(workspace: "b")).run(manualEnv, .emptyStdin)
         _ = window.focusWindow()
@@ -54,7 +57,7 @@ final class RecordWindowDetectedCommandTest: XCTestCase {
             args: LayoutCmdArgs(rawArgs: [], toggleBetween: [.floating]).with(\.windowId, window.windowId),
         ).run(manualEnv, .emptyStdin)
 
-        let io = CmdIo(stdin: .emptyStdin)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
         let result = try await RecordWindowDetectedCommand(args: RecordWindowDetectedCmdArgs(rawArgs: [])).run(.defaultEnv, io)
 
         assertEquals(result, .succ)
@@ -62,8 +65,12 @@ final class RecordWindowDetectedCommandTest: XCTestCase {
         let updated = try String(contentsOf: tempConfig, encoding: .utf8)
         XCTAssertTrue(updated.contains("if.app-id = \"bobko.AeroSpace.test-app\""))
         XCTAssertTrue(updated.contains("run = [\"move-node-to-workspace b\", \"layout floating\"]"))
-        assertEquals(config.onWindowDetected.last?.matcher.appId, "bobko.AeroSpace.test-app")
-        assertEquals(config.onWindowDetected.last?.run.prettyDescription, "move-node-to-workspace b; layout floating")
+        if case .legacy(let matcher)? = config.onWindowDetected.last?.matcher {
+            assertEquals(matcher.appId, "bobko.AeroSpace.test-app")
+        } else {
+            XCTFail("expected legacy matcher")
+        }
+        assertEquals(config.onWindowDetected.last?.run.shellOfCommandsDescription, "move-node-to-workspace b; layout floating")
         assertEquals(capturedWindowCommands(for: window), [])
     }
 
@@ -73,7 +80,8 @@ final class RecordWindowDetectedCommandTest: XCTestCase {
 
         let window = TestWindow.new(id: 1, parent: Workspace.getOrCreate(byName: "a").rootTilingContainer)
         _ = window.focusWindow()
-        let manualEnv = CmdEnv.defaultEnv.with(\.commandSource, .hotkey)
+        var manualEnv = CmdEnv.defaultEnv
+        manualEnv.commandSource = .hotkey
         _ = try await LayoutCommand(args: LayoutCmdArgs(rawArgs: [], toggleBetween: [.floating])).run(manualEnv, .emptyStdin)
 
         let command = RecordWindowDetectedCommand(args: RecordWindowDetectedCmdArgs(rawArgs: []))
@@ -84,7 +92,7 @@ final class RecordWindowDetectedCommandTest: XCTestCase {
         _ = window2.focusWindow()
         _ = try await LayoutCommand(args: LayoutCmdArgs(rawArgs: [], toggleBetween: [.floating])).run(manualEnv, .emptyStdin)
 
-        let io = CmdIo(stdin: .emptyStdin)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
         let result = try await command.run(.defaultEnv, io)
 
         assertEquals(result, .succ)

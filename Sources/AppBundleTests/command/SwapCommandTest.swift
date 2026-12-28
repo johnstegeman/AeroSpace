@@ -177,8 +177,8 @@ struct SwapCommandTest {
         assertEquals(TestWindow.new(id: 2, parent: stack).focusWindow(), true)
         TestWindow.new(id: 3, parent: stack)
 
-        try await SwapCommand(args: SwapCmdArgs(rawArgs: [], target: .direction(.down))).run(.defaultEnv, .emptyStdin)
+        await parseCommand("swap down").cmdOrDie.run(.defaultEnv, .emptyStdin)
         assertEquals(workspace.rootTilingContainer.layoutDescription, .h_tiles([.stack([.window(1), .window(3), .window(2)])]))
-        assertEquals(focus.windowOrNil?.windowId, 2)
+        assertEquals(globalFocus.windowOrNil?.windowId, 2)
     }
 }

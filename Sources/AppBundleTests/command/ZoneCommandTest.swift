@@ -2,6 +2,7 @@
 import Common
 import Foundation
 import XCTest
+import Testing
 
 final class ZoneCommandTest: XCTestCase {
     private func decodeObject(_ json: String) throws -> [String: AnyHashable] {
@@ -9,7 +10,7 @@ final class ZoneCommandTest: XCTestCase {
     }
 
     func testParseZoneCommand() {
-        testParseCommandSucc("zone --json", ZoneCmdArgs(rawArgs: []).with(\.json, true))
+        testParseSingleCommandSucc("zone --json", ZoneCmdArgs(rawArgs: []).with(\.json, true))
         assertEquals(parseCommand("zone").errorOrNil, "--json is required")
     }
 
@@ -27,7 +28,7 @@ final class ZoneCommandTest: XCTestCase {
     func testZoneCommandJsonOutput() async throws {
         setUpWorkspacesForTests()
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
 
         _ = TestWindow.new(id: 1, parent: workspace.zoneContainers["left"].orDie())

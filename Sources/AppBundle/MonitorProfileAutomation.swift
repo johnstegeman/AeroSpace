@@ -38,11 +38,11 @@ func applyMatchingMonitorProfile() async {
     let matched = config.monitorProfiles.first { profile in
         let matcher = profile.matcher
         if let minAspectRatio = matcher.minAspectRatio {
-            guard monitors.contains(where: { $0.visibleRect.width / $0.visibleRect.height >= minAspectRatio }) else {
+            guard globalSortedMonitorInfos.contains(where: { $0.visibleRect.width / $0.visibleRect.height >= minAspectRatio }) else {
                 return false
             }
         }
-        if let monitorCount = matcher.monitorCount, monitors.count != monitorCount {
+        if let monitorCount = matcher.monitorCount, globalSortedMonitorInfos.count != monitorCount {
             return false
         }
         return true
@@ -52,7 +52,7 @@ func applyMatchingMonitorProfile() async {
     activeMonitorProfileName = matched?.name
     telemetryLog("monitorProfile.evaluated", payload: compactTelemetry(
         ("matchedProfile", telemetryString(matched?.name)),
-        ("monitorCount", .int(monitors.count)),
+        ("monitorCount", .int(globalSortedMonitorInfos.count)),
         ("previousProfile", telemetryString(previousProfileName))
     ))
 
@@ -101,7 +101,7 @@ func applyMatchingMonitorProfile() async {
             ("matchedProfile", telemetryString(matched?.name)),
             ("snapshot", .string(snapshotName))
         ))
-        let (exitCode, summary) = await WorkspaceSnapshot.restoreReturningResult(name: snapshotName, io: CmdIo(stdin: .emptyStdin))
+        let (exitCode, summary) = await WorkspaceSnapshot.restoreReturningResult(name: snapshotName, io: CmdIoImpl.emptyStdinIgnoringOut)
         telemetryLog("monitorProfile.snapshotRestoreFinished", payload: compactTelemetry(
             ("exitCode", .int(Int(exitCode.rawValue))),
             ("matchedProfile", telemetryString(matched?.name)),

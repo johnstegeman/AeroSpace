@@ -1,16 +1,17 @@
 @testable import AppBundle
 import Common
 import XCTest
+import Testing
 
 @MainActor
 final class ZonePresetCommandTest: XCTestCase {
     override func setUp() async throws { setUpWorkspacesForTests() }
 
     func testParse() {
-        XCTAssertEqual((parseCommand("zone-preset balanced").cmdOrDie as? ZonePresetCommand)?.args.presetName, "balanced")
-        XCTAssertTrue((parseCommand("zone-preset --reset").cmdOrDie as? ZonePresetCommand)?.args.reset ?? false)
-        XCTAssertEqual((parseCommand("zone-preset --save dev").cmdOrDie as? ZonePresetCommand)?.args.saveName, "dev")
-        XCTAssertTrue((parseCommand("zone-preset --export").cmdOrDie as? ZonePresetCommand)?.args.export ?? false)
+        XCTAssertEqual((parseSingleCommand("zone-preset balanced") as? ZonePresetCommand)?.args.presetName, "balanced")
+        XCTAssertTrue((parseSingleCommand("zone-preset --reset") as? ZonePresetCommand)?.args.reset ?? false)
+        XCTAssertEqual((parseSingleCommand("zone-preset --save dev") as? ZonePresetCommand)?.args.saveName, "dev")
+        XCTAssertTrue((parseSingleCommand("zone-preset --export") as? ZonePresetCommand)?.args.export ?? false)
         XCTAssertEqual(
             parseCommand("zone-preset balanced --reset").errorOrNil,
             "Provide exactly one of: <preset-name>, --reset, --save <name>, or --export",
@@ -18,15 +19,15 @@ final class ZonePresetCommandTest: XCTestCase {
     }
 
     func testSaveCapturesLiveZoneWeightsAndLayouts() {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         workspace.zoneContainers["left"]?.setWeight(.h, 1)
         workspace.zoneContainers["center"]?.setWeight(.h, 2)
         workspace.zoneContainers["right"]?.setWeight(.h, 3)
         workspace.zoneContainers["center"]?.layout = .accordion
 
-        let io = CmdIo(stdin: .emptyStdin)
-        let args = (parseCommand("zone-preset --save balanced").cmdOrDie as! ZonePresetCommand).args
+        let io = CmdIoImpl.emptyStdinIgnoringOut
+        let args = (parseSingleCommand("zone-preset --save balanced") as! ZonePresetCommand).args
         let result = ZonePresetCommand(args: args).run(.defaultEnv, io)
 
         XCTAssertEqual(result.rawValue, 0)
@@ -42,7 +43,7 @@ final class ZonePresetCommandTest: XCTestCase {
     }
 
     func testExportUsesSavedZoneWeightsWhenZoneFocusModeIsActive() {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         workspace.zoneContainers["left"]?.setWeight(.h, 0.1)
         workspace.zoneContainers["center"]?.setWeight(.h, 0.8)
@@ -51,8 +52,8 @@ final class ZonePresetCommandTest: XCTestCase {
         workspace.savedZoneWeights = ["left": 2, "center": 3, "right": 5]
         activeZonePresetName = "focused"
 
-        let io = CmdIo(stdin: .emptyStdin)
-        let args = (parseCommand("zone-preset --export").cmdOrDie as! ZonePresetCommand).args
+        let io = CmdIoImpl.emptyStdinIgnoringOut
+        let args = (parseSingleCommand("zone-preset --export") as! ZonePresetCommand).args
         let result = ZonePresetCommand(args: args).run(.defaultEnv, io)
 
         XCTAssertEqual(result.rawValue, 0)
@@ -79,15 +80,15 @@ final class ZonePresetCommandTest: XCTestCase {
 
     func testResetClearsMonitorProfileDisabledState() {
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         zonesDisabledByProfile = true
         monitorProfileManagedZoneLayout = true
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide, force: true)
         XCTAssertTrue(workspace.zoneContainers.isEmpty)
 
-        let io = CmdIo(stdin: .emptyStdin)
-        let args = (parseCommand("zone-preset --reset").cmdOrDie as! ZonePresetCommand).args
+        let io = CmdIoImpl.emptyStdinIgnoringOut
+        let args = (parseSingleCommand("zone-preset --reset") as! ZonePresetCommand).args
         let result = ZonePresetCommand(args: args).run(.defaultEnv, io)
 
         XCTAssertEqual(result.rawValue, 0)
@@ -97,7 +98,7 @@ final class ZonePresetCommandTest: XCTestCase {
     }
 
     func testSaveUsesTargetWorkspaceFromCommandEnv() {
-        let focusedWorkspace = focus.workspace
+        let focusedWorkspace = globalFocus.workspace
         focusedWorkspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         focusedWorkspace.zoneContainers["left"]?.setWeight(.h, 1)
         focusedWorkspace.zoneContainers["center"]?.setWeight(.h, 1)
@@ -109,9 +110,9 @@ final class ZonePresetCommandTest: XCTestCase {
         targetWorkspace.zoneContainers["center"]?.setWeight(.h, 2)
         targetWorkspace.zoneContainers["right"]?.setWeight(.h, 3)
 
-        let io = CmdIo(stdin: .emptyStdin)
-        let args = (parseCommand("zone-preset --save balanced").cmdOrDie as! ZonePresetCommand).args
-        let result = ZonePresetCommand(args: args).run(.defaultEnv.with(\.workspaceName, "2"), io)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
+        let args = (parseSingleCommand("zone-preset --save balanced") as! ZonePresetCommand).args
+        let result = ZonePresetCommand(args: args).run(.defaultEnv.withWorkspaceName("2"), io)
 
         XCTAssertEqual(result.rawValue, 0)
         XCTAssertEqual(config.zonePresets["balanced"]?.zones.map(\.width), [1.0 / 6.0, 2.0 / 6.0, 3.0 / 6.0])
@@ -126,9 +127,9 @@ final class ZonePresetCommandTest: XCTestCase {
         targetWorkspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         activeZonePresetName = "focus\"\\preset"
 
-        let io = CmdIo(stdin: .emptyStdin)
-        let args = (parseCommand("zone-preset --export").cmdOrDie as! ZonePresetCommand).args
-        let result = ZonePresetCommand(args: args).run(.defaultEnv.with(\.workspaceName, "2"), io)
+        let io = CmdIoImpl.emptyStdinIgnoringOut
+        let args = (parseSingleCommand("zone-preset --export") as! ZonePresetCommand).args
+        let result = ZonePresetCommand(args: args).run(.defaultEnv.withWorkspaceName("2"), io)
 
         XCTAssertEqual(result.rawValue, 0)
         XCTAssertEqual(io.stdout, [[

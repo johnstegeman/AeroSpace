@@ -1,6 +1,7 @@
 @testable import AppBundle
 import Common
 import XCTest
+import Testing
 
 @MainActor
 final class MoveFloatingToZoneCommandTest: XCTestCase {
@@ -17,14 +18,14 @@ final class MoveFloatingToZoneCommandTest: XCTestCase {
     }
 
     func testParse() {
-        XCTAssertEqual((parseCommand("move-floating-to-zone left").cmdOrDie as? MoveFloatingToZoneCommand)?.args.zone.val, .left)
-        XCTAssertEqual((parseCommand("move-floating-to-zone center").cmdOrDie as? MoveFloatingToZoneCommand)?.args.zone.val, .center)
-        XCTAssertEqual((parseCommand("move-floating-to-zone right").cmdOrDie as? MoveFloatingToZoneCommand)?.args.zone.val, .right)
+        XCTAssertEqual((parseSingleCommand("move-floating-to-zone left") as? MoveFloatingToZoneCommand)?.args.zone.val, .left)
+        XCTAssertEqual((parseSingleCommand("move-floating-to-zone center") as? MoveFloatingToZoneCommand)?.args.zone.val, .center)
+        XCTAssertEqual((parseSingleCommand("move-floating-to-zone right") as? MoveFloatingToZoneCommand)?.args.zone.val, .right)
         XCTAssertNotNil(parseCommand("move-floating-to-zone").errorOrNil)
     }
 
     func testMoveFloatingWindowToZonePreservesRelativeOffset() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         workspace.zoneContainers["left"]?.lastAppliedLayoutPhysicalRect = Rect(topLeftX: 0, topLeftY: 0, width: 300, height: 800)
         workspace.zoneContainers["center"]?.lastAppliedLayoutPhysicalRect = Rect(topLeftX: 300, topLeftY: 0, width: 400, height: 800)
@@ -32,23 +33,23 @@ final class MoveFloatingToZoneCommandTest: XCTestCase {
 
         let window = TestWindow.new(
             id: 1,
-            parent: workspace,
+            parent: workspace.floatingWindowsContainer,
             rect: Rect(topLeftX: 320, topLeftY: 40, width: 120, height: 100),
         )
         XCTAssertTrue(window.focusWindow())
 
-        let command = parseCommand("move-floating-to-zone right").cmdOrDie as! MoveFloatingToZoneCommand
+        let command = parseSingleCommand("move-floating-to-zone right") as! MoveFloatingToZoneCommand
         let result = try await command.run(.defaultEnv, .emptyStdin)
 
         XCTAssertEqual(result.exitCode.rawValue, 0)
-        assertRect(try await window.getAxRect(), x: 720, y: 40, width: 120, height: 100)
+        assertRect(try await window.getAxRect(.cancellable), x: 720, y: 40, width: 120, height: 100)
 
         let profile = MonitorProfile([workspace.workspaceMonitorInfo])
         XCTAssertEqual(ZoneMemory.shared.rememberedZone(for: window, profile: profile), "right")
     }
 
     func testMoveFloatingToZoneConvertsTilingWindowToFloating() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         workspace.zoneContainers["left"]?.lastAppliedLayoutPhysicalRect = Rect(topLeftX: 0, topLeftY: 0, width: 300, height: 800)
         workspace.zoneContainers["center"]?.lastAppliedLayoutPhysicalRect = Rect(topLeftX: 300, topLeftY: 0, width: 400, height: 800)
@@ -61,17 +62,17 @@ final class MoveFloatingToZoneCommandTest: XCTestCase {
         )
         XCTAssertTrue(window.focusWindow())
 
-        let command = parseCommand("move-floating-to-zone left").cmdOrDie as! MoveFloatingToZoneCommand
+        let command = parseSingleCommand("move-floating-to-zone left") as! MoveFloatingToZoneCommand
         let result = try await command.run(.defaultEnv, .emptyStdin)
 
         XCTAssertEqual(result.exitCode.rawValue, 0)
-        XCTAssertTrue(window.parent === workspace)
-        assertRect(try await window.getAxRect(), x: 50, y: 60, width: 160, height: 120)
+        XCTAssertTrue(window.parent === workspace.floatingWindowsContainer)
+        assertRect(try await window.getAxRect(.cancellable), x: 50, y: 60, width: 160, height: 120)
     }
 
     func testMoveFloatingToZoneUsesTheoreticalRectAndClampsInsideTargetZone() async throws {
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         workspace.zoneContainers.values.forEach { $0.lastAppliedLayoutPhysicalRect = nil }
         workspace.zoneContainers["left"]?.setWeight(.h, 1)
@@ -80,16 +81,16 @@ final class MoveFloatingToZoneCommandTest: XCTestCase {
 
         let window = TestWindow.new(
             id: 3,
-            parent: workspace,
+            parent: workspace.floatingWindowsContainer,
             rect: Rect(topLeftX: 1500, topLeftY: 30, width: 900, height: 300),
         )
         XCTAssertTrue(window.focusWindow())
 
-        let command = parseCommand("move-floating-to-zone left").cmdOrDie as! MoveFloatingToZoneCommand
+        let command = parseSingleCommand("move-floating-to-zone left") as! MoveFloatingToZoneCommand
         let result = try await command.run(.defaultEnv, .emptyStdin)
 
         XCTAssertEqual(result.exitCode.rawValue, 0)
-        let rect = try await window.getAxRect()
+        let rect = try await window.getAxRect(.cancellable)
         XCTAssertNotNil(rect)
         XCTAssertEqual(rect!.topLeftX, 246.66666666666663, accuracy: 0.0001)
         XCTAssertEqual(rect!.topLeftY, 30)

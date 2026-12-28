@@ -7,7 +7,7 @@ private struct CapturedWindowAction {
 }
 
 @MainActor
-private var capturedWindowActions: [UInt32: [CapturedWindowAction]] = [:]
+private var capturedWindowActions: [OpaqueWindowId: [CapturedWindowAction]] = [:]
 
 private let captureTtl: TimeInterval = 120
 private let captureLimit = 8

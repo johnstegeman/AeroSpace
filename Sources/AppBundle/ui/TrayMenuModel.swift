@@ -30,7 +30,6 @@ enum AxPermissionStatus: Equatable {
 
 @MainActor func updateTrayText() {
     let sortedMonitors = globalSortedMonitorInfos
-    let focus = globalFocus
     let zoneIndicator: String = {
         let zoneContainers = globalFocus.workspace.zoneContainers
         guard !zoneContainers.isEmpty else { return "" }

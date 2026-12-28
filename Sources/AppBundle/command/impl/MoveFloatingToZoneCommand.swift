@@ -5,14 +5,16 @@ struct MoveFloatingToZoneCommand: Command {
     let args: MoveFloatingToZoneCmdArgs
     /*conforms*/ let shouldResetClosedWindowsCache = false
 
-    func run(_ env: CmdEnv, _ io: CmdIo) async throws -> BinaryExitCode {
+    @MainActor
+    func run(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
         guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
         guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
         guard let parent = window.parent else { return .fail }
 
         let workspace: Workspace
         switch parent.cases {
-            case .workspace(let ws):
+            case .floatingWindowsContainer:
+                guard let ws = window.nodeWorkspace else { return .fail }
                 workspace = ws
             case .tilingContainer:
                 guard let ws = window.nodeWorkspace else { return .fail }
@@ -29,7 +31,7 @@ struct MoveFloatingToZoneCommand: Command {
         guard let toZoneRect = toZone.lastAppliedLayoutPhysicalRect ?? workspace.theoreticalZoneRect(for: zoneName) else {
             return .fail(io.err("move-floating-to-zone: zone layout not yet computed"))
         }
-        guard let windowRect = try await window.getAxRect() else { return .fail }
+        guard let windowRect = try? await window.getAxRect(.cancellable) else { return .fail }
 
         let windowCenter = windowRect.center
         let fromZoneRect: Rect = if let homeZone = workspace.zoneContainers.values.first(where: { $0.lastAppliedLayoutPhysicalRect?.contains(windowCenter) == true }),
@@ -47,7 +49,7 @@ struct MoveFloatingToZoneCommand: Command {
         let newX = rawX.coerce(in: toZoneRect.minX ... max(toZoneRect.minX, toZoneRect.maxX - windowRect.width))
         let newY = rawY.coerce(in: toZoneRect.minY ... max(toZoneRect.minY, toZoneRect.maxY - windowRect.height))
 
-        window.setAxFrame(CGPoint(x: newX, y: newY), nil)
+        window.setAxFrame(Point(x: newX, y: newY), nil)
         ZoneMemory.shared.rememberZone(zoneName, for: window, profile: MonitorProfile([workspace.workspaceMonitorInfo]))
         recordCapturedWindowAction("move-floating-to-zone \(zoneName)", for: window, env: env)
         return .succ

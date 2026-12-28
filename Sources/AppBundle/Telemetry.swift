@@ -67,7 +67,7 @@ func telemetryString(_ value: String?) -> TelemetryValue? {
 @MainActor
 func telemetrySessionPayload() -> [String: TelemetryValue] {
     let zoneMemoryStats = ZoneMemory.shared.stats()
-    let monitorPayloads: [TelemetryValue] = monitors.enumerated().map { index, monitor in
+    let monitorPayloads: [TelemetryValue] = globalSortedMonitorInfos.enumerated().map { index, monitor in
         .object(compactTelemetry(
             ("index", .int(index)),
             ("isMain", .bool(monitor.isMain)),
@@ -80,9 +80,9 @@ func telemetrySessionPayload() -> [String: TelemetryValue] {
     return compactTelemetry(
         ("activeZonePresetName", telemetryString(activeZonePresetName)),
         ("appRoutingRuleCount", .int(config.zones.appRouting.count)),
-        ("monitorCount", .int(monitors.count)),
+        ("monitorCount", .int(globalSortedMonitorInfos.count)),
         ("monitorProfileCount", .int(config.monitorProfiles.count)),
-        ("monitors", .array(monitorPayloads)),
+        ("globalSortedMonitorInfos", .array(monitorPayloads)),
         ("zoneDefinitionCount", .int(config.zones.zones.count)),
         ("zoneMemoryAppCount", .int(zoneMemoryStats.appCount)),
         ("zoneMemoryEntryCount", .int(zoneMemoryStats.entryCount)),

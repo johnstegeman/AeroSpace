@@ -38,6 +38,10 @@ public struct ServerEvent: Codable, Sendable {
         ServerEvent(_event: .focusChanged, windowId: windowId, workspace: workspace, appName: appName, zoneName: zoneName)
     }
 
+    public static func monitorChanged(monitorCount: Int) -> ServerEvent {
+        ServerEvent(_event: .monitorChanged, monitorCount: monitorCount)
+    }
+
     public static func focusedMonitorChanged(workspace: String, monitorId_oneBased: Int) -> ServerEvent {
         ServerEvent(_event: .focusedMonitorChanged, workspace: workspace, monitorId: monitorId_oneBased)
     }

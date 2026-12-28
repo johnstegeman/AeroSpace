@@ -111,7 +111,7 @@ func snapshotZones(in workspace: Workspace) -> [ZoneSnapshot] {
             layout: zoneLayoutString(zone),
             isFocused: activeZoneName == zoneName,
             windowCount: zone.allLeafWindowsRecursive.count,
-            weight: Double(zone.getWeight(.h)),
+            weight: Double(zoneHorizontalWeight(zone) ?? 0),
             normalizedWidth: visibleRect.width > 0 ? Double(zoneRect.width / visibleRect.width) : 0,
             minX: Double(zoneRect.minX),
             maxX: Double(zoneRect.maxX),

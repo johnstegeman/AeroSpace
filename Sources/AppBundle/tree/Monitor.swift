@@ -23,7 +23,7 @@ final class Monitor: TreeNode, NonLeafTreeNodeObject {
     @MainActor static var all: [Monitor] { Array(pointToMonitor.values) }
 }
 
-@MainActor private func rearrangeMonitors() {
+@MainActor func rearrangeMonitors() {
     var newMonitorPoints = globalUnsortedMonitorInfos.grouped(by: { $0.rect.topLeftCorner }).mapValues { $0.singleOrNil().orDie() }
 
     var oldPointToMonitor = pointToMonitor
@@ -112,8 +112,20 @@ extension MonitorInfo {
     }
 }
 
-@MainActor func gcMonitors() {
+@MainActor var lastKnownMonitorTopology: [MonitorProfile.MonitorEntry] = []
+
+@MainActor func gcMonitors() async {
     if pointToMonitor.count != globalUnsortedMonitorInfos.count {
         rearrangeMonitors()
+    }
+    let currentTopology = globalUnsortedMonitorInfos
+        .map { MonitorProfile.MonitorEntry(width: $0.rect.width, height: $0.rect.height) }
+    if currentTopology != lastKnownMonitorTopology {
+        lastKnownMonitorTopology = currentTopology
+        await applyMatchingMonitorProfile()
+        for workspace in Workspace.all {
+            workspace.ensureZoneContainers(for: workspace.workspaceMonitorInfo)
+        }
+        updateTrayText()
     }
 }

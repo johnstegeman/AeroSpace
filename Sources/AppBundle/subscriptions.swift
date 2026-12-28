@@ -40,7 +40,7 @@ func handleSubscribeAndWaitTillError(_ connection: NWConnection, _ args: Subscri
                         zoneName: focusedZoneName,
                     )]
                 case .monitorChanged:
-                    initialEvents = [.monitorChanged(monitorCount: monitors.count)]
+                    initialEvents = [.monitorChanged(monitorCount: globalSortedMonitorInfos.count)]
                 case .workspaceChanged:
                     initialEvents = [.workspaceChanged(workspace: f.workspace.name, prevWorkspace: f.workspace.name)]
                 case .modeChanged:

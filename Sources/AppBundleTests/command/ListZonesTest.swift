@@ -2,6 +2,7 @@
 import Common
 import Foundation
 import XCTest
+import Testing
 
 final class ListZonesTest: XCTestCase {
     private func decodeArray(_ json: String) throws -> [[String: Any]] {
@@ -25,10 +26,10 @@ final class ListZonesTest: XCTestCase {
     }
 
     func testParseListZonesCommand() {
-        testParseCommandSucc("list-zones", ListZonesCmdArgs(rawArgs: []))
-        testParseCommandSucc("list-zones --json", ListZonesCmdArgs(rawArgs: []).with(\.json, true))
-        testParseCommandSucc("list-zones --count", ListZonesCmdArgs(rawArgs: []).with(\.outputOnlyCount, true))
-        assertEquals(parseCommand("list-zones --count --json").errorOrNil, "ERROR: Conflicting options: --count, --json")
+        testParseSingleCommandSucc("list-zones", ListZonesCmdArgs(rawArgs: []))
+        testParseSingleCommandSucc("list-zones --json", ListZonesCmdArgs(rawArgs: []).with(\.json, true))
+        testParseSingleCommandSucc("list-zones --count", ListZonesCmdArgs(rawArgs: []).with(\.outputOnlyCount, true))
+        assertEquals(parseCommand("list-zones --count --json").errorOrNil, "ERROR: Conflicting flags: --count, --json")
     }
 
     @MainActor
@@ -46,7 +47,7 @@ final class ListZonesTest: XCTestCase {
     func testListZonesOutputWithZones() async throws {
         setUpWorkspacesForTests()
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
 
         let left = workspace.zoneContainers["left"].orDie()

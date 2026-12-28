@@ -5,7 +5,8 @@ struct WorkspaceSnapshotCommand: Command {
     let args: WorkspaceSnapshotCmdArgs
     /*conforms*/ let shouldResetClosedWindowsCache = false
 
-    func run(_ env: CmdEnv, _ io: CmdIo) async throws -> BinaryExitCode {
+    @MainActor
+    func run(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
         switch args.action.val {
             case .save:
                 return await WorkspaceSnapshot.save(name: args.name.val, io: io)
@@ -97,7 +98,7 @@ enum WorkspaceSnapshot {
     }
 
     @MainActor
-    static func restore(name: String, io: CmdIo = CmdIo(stdin: .emptyStdin)) async throws -> RestoreSummary {
+    static func restore(name: String, io: CmdIo = CmdIoImpl.emptyStdinIgnoringOut) async throws -> RestoreSummary {
         let url = snapshotURL(name: name)
         telemetryLog("workspaceSnapshot.restoreStarted", payload: [
             "name": .string(name),
@@ -200,7 +201,7 @@ enum WorkspaceSnapshot {
             let tilingEntries = workspace.activeZoneDefinitions.isEmpty
                 ? await workspace.rootTilingContainer.allLeafWindowsRecursive.asyncCompactMap(snapshotEntryJson(for:))
                 : []
-            let floatingEntries = await workspace.children
+            let floatingEntries = await workspace.floatingWindowsContainer.children
                 .compactMap { $0 as? Window }
                 .asyncCompactMap(snapshotEntryJson(for:))
             guard !zoneEntries.isEmpty || !tilingEntries.isEmpty || !floatingEntries.isEmpty else { continue }
@@ -227,7 +228,7 @@ enum WorkspaceSnapshot {
     private static func snapshotEntryJson(for window: Window) async -> [String: String]? {
         guard let bundleId = window.app.rawAppBundleId else { return nil }
         var result = ["bundleId": bundleId]
-        if let rawTitle = try? await window.title,
+        if let rawTitle = try? await window.getTitle(.cancellable),
            let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).takeIf({ !$0.isEmpty })
         {
             result["title"] = title
@@ -250,13 +251,13 @@ enum WorkspaceSnapshot {
         }
         if let best {
             _ = placed.insert(ObjectIdentifier(best.window))
-            let matchedTitle = try? await best.window.title
+            let matchedTitle = try? await best.window.getTitle(.cancellable)
             telemetryLog("workspaceSnapshot.windowMatched", payload: compactTelemetry(
                 ("bundleId", .string(entry.bundleId)),
                 ("matchedTitle", telemetryString(matchedTitle)),
                 ("savedTitle", telemetryString(entry.title)),
                 ("score", .int(best.score)),
-                ("windowId", .int(Int(best.window.windowId)))
+                ("windowId", .int(Int(best.window.windowId.rawId)))
             ))
             return best.window
         }
@@ -270,7 +271,7 @@ enum WorkspaceSnapshot {
     @MainActor
     private static func snapshotMatchScore(saved: SnapshotWindowEntry, current: Window) async -> Int {
         guard let savedTitle = normalizeSnapshotTitle(saved.title) else { return 0 }
-        let currentTitle = normalizeSnapshotTitle(try? await current.title)
+        let currentTitle = normalizeSnapshotTitle(try? await current.getTitle(.cancellable))
         guard let currentTitle else { return 0 }
         if currentTitle == savedTitle { return 100 }
         if currentTitle.contains(savedTitle) || savedTitle.contains(currentTitle) { return 50 }

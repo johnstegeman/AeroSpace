@@ -6,7 +6,7 @@ struct MeetingModeCommand: Command {
     let shouldResetClosedWindowsCache = false
 
     @MainActor
-    func run(_ env: CmdEnv, _ io: CmdIo) async throws -> BinaryExitCode {
+    func run(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
         guard let workspace = await resolveMeetingModeWorkspace(turningOn: args.action.val != .off, io) else {
             return .fail
         }
@@ -16,13 +16,13 @@ struct MeetingModeCommand: Command {
             case .toggle: workspace.meetingModeSnapshot == nil
         }
         return turnOn
-            ? try await enableMeetingMode(on: workspace, monitor: workspace.workspaceMonitorInfo, io)
+            ? await enableMeetingMode(on: workspace, monitor: workspace.workspaceMonitorInfo, io)
             : disableMeetingMode(on: workspace, io)
     }
 }
 
 @MainActor
-func enableMeetingMode(on workspace: Workspace, monitor: Monitor, _ io: CmdIo) async throws -> BinaryExitCode {
+func enableMeetingMode(on workspace: Workspace, monitor: MonitorInfo, _ io: CmdIo) async -> BinaryExitCode {
     guard config.meeting.isConfigured else {
         return .fail(io.err("meeting-mode: configure [meeting] first"))
     }
@@ -77,7 +77,7 @@ func enableMeetingMode(on workspace: Workspace, monitor: Monitor, _ io: CmdIo) a
         saveZoneAssignments: false,
         shouldRestoreZoneMemory: false,
     )
-    try await awakenMeetingSupportApps()
+    await awakenMeetingSupportApps()
     routeMeetingModeWindows(
         workspace: workspace,
         windows: windows,
@@ -104,16 +104,16 @@ private func resolveMeetingModeWorkspace(turningOn: Bool, _ io: CmdIo) async -> 
     }
 
     let focusedMonitor = globalFocus.workspace.workspaceMonitorInfo
-    if focusedMonitor.activeWorkspace == targetWorkspace {
+    if focusedMonitor.visibleWorkspace == targetWorkspace {
         _ = targetWorkspace.focusWorkspace()
         return targetWorkspace
     }
     let previousMonitor = targetWorkspace.isVisible ? targetWorkspace.workspaceMonitorInfo : nil
-    if focusedMonitor.setActiveWorkspace(targetWorkspace) {
+    if focusedMonitor.setVisibleWorkspace(targetWorkspace) {
         if let previousMonitor {
             let stubWorkspace = getStubWorkspace(for: previousMonitor)
             check(
-                previousMonitor.setActiveWorkspace(stubWorkspace),
+                previousMonitor.setVisibleWorkspace(stubWorkspace),
                 "getStubWorkspace generated incompatible stub workspace (\(stubWorkspace)) for the monitor (\(previousMonitor)",
             )
         }
@@ -166,8 +166,8 @@ private func routeMeetingModeWindows(
     workspace: Workspace,
     windows: [Window],
     zoneDefinitions: [ZoneDefinition],
-    zoneWindowOrder: [String: [UInt32]],
-    windowZoneAssignments: [UInt32: String?]
+    zoneWindowOrder: [String: [OpaqueWindowId]],
+    windowZoneAssignments: [OpaqueWindowId: String?]
 ) {
     let zoneNames = Set(zoneDefinitions.map(\.id))
     let meetingZoneName = zoneNames.contains(config.meeting.meetingZone) ? config.meeting.meetingZone : nil
@@ -203,10 +203,10 @@ private func routeMeetingModeWindows(
 }
 
 @MainActor
-private func awakenMeetingSupportApps() async throws {
+private func awakenMeetingSupportApps() async {
     guard !isUnitTest, !config.meeting.supportAppIds.isEmpty else { return }
     let frontmostAppBundleId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-    let aliveWindowIds = try await MacApp.refreshAllAndGetAliveWindowIds(frontmostAppBundleId: frontmostAppBundleId)
+    let aliveWindowIds = (try? await MacApp.refreshAllAndGetAliveWindowIds(frontmostAppBundleId: frontmostAppBundleId)) ?? [:]
     for runningApp in NSWorkspace.shared.runningApplications {
         guard let bundleId = runningApp.bundleIdentifier,
               config.meeting.supportAppIds.contains(bundleId)
@@ -215,11 +215,11 @@ private func awakenMeetingSupportApps() async throws {
         if runningApp.isHidden {
             runningApp.unhide()
         }
-        guard let macApp = try await MacApp.getOrRegister(runningApp),
-              let windowIds = aliveWindowIds[macApp]
+        guard let macApp = try? await MacApp.getOrRegister(runningApp),
+              let windowIds = aliveWindowIds[macApp]?.valueOrNilIfTimeout
         else { continue }
-        for windowId in windowIds {
-            if try await macApp.isMacosNativeMinimized(windowId) == true {
+        for (windowId, lifeStatus) in windowIds where lifeStatus == .alive {
+            if (try? await macApp.isMacosNativeMinimized(windowId, .cancellable)) == true {
                 macApp.setNativeMinimized(windowId, false)
             }
         }
@@ -227,19 +227,19 @@ private func awakenMeetingSupportApps() async throws {
 }
 
 @MainActor
-private func orderedMeetingWindows(windows: [Window], zoneWindowOrder: [String: [UInt32]]) -> [Window] {
+private func orderedMeetingWindows(windows: [Window], zoneWindowOrder: [String: [OpaqueWindowId]]) -> [Window] {
     orderedMeetingWindows(windows: windows, zoneWindowOrder: zoneWindowOrder, zoneNamesInOrder: Array(zoneWindowOrder.keys))
 }
 
 @MainActor
 private func orderedMeetingWindows(
     windows: [Window],
-    zoneWindowOrder: [String: [UInt32]],
+    zoneWindowOrder: [String: [OpaqueWindowId]],
     zoneNamesInOrder: [String]
 ) -> [Window] {
     let windowsById = Dictionary(uniqueKeysWithValues: windows.map { ($0.windowId, $0) })
     var ordered: [Window] = []
-    var seen: Set<UInt32> = []
+    var seen: Set<OpaqueWindowId> = []
     for zoneName in zoneNamesInOrder {
         let zoneWindows = zoneWindowOrder[zoneName] ?? []
         for windowId in zoneWindows {
@@ -259,11 +259,11 @@ private func restoreWindowsToZones(
     workspace: Workspace,
     windows: [Window],
     zoneDefinitions: [ZoneDefinition],
-    zoneWindowOrder: [String: [UInt32]],
-    windowZoneAssignments: [UInt32: String?]
+    zoneWindowOrder: [String: [OpaqueWindowId]],
+    windowZoneAssignments: [OpaqueWindowId: String?]
 ) {
     let windowsById = Dictionary(uniqueKeysWithValues: windows.map { ($0.windowId, $0) })
-    var restoredWindowIds: Set<UInt32> = []
+    var restoredWindowIds: Set<OpaqueWindowId> = []
     for zoneName in zoneDefinitions.map(\.id) {
         guard let zone = workspace.zoneContainers[zoneName] else { continue }
         for windowId in zoneWindowOrder[zoneName] ?? [] {
@@ -288,7 +288,7 @@ private func restoreWindowsToZones(
 }
 
 @MainActor
-private func refocusMeetingWorkspace(workspace: Workspace, preferredWindowId: UInt32?) {
+private func refocusMeetingWorkspace(workspace: Workspace, preferredWindowId: OpaqueWindowId?) {
     if let preferredWindowId, let focusedWindow = Window.get(byId: preferredWindowId) {
         _ = focusedWindow.focusWindow()
     } else {

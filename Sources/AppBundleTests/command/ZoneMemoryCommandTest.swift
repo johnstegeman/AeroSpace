@@ -2,6 +2,7 @@
 import Common
 import Foundation
 import XCTest
+import Testing
 
 @MainActor
 final class ZoneMemoryCommandTest: XCTestCase {
@@ -22,21 +23,21 @@ final class ZoneMemoryCommandTest: XCTestCase {
     }
 
     func testParseZoneMemoryCommand() {
-        testParseCommandSucc("zone-memory list", ZoneMemoryCmdArgs(rawArgs: ["list"].slice).with(\.action, .initialized(.list)))
-        testParseCommandSucc("zone-memory list --json", ZoneMemoryCmdArgs(rawArgs: ["list", "--json"].slice).with(\.action, .initialized(.list)).with(\.json, true))
-        testParseCommandSucc("zone-memory list --count", ZoneMemoryCmdArgs(rawArgs: ["list", "--count"].slice).with(\.action, .initialized(.list)).with(\.outputOnlyCount, true))
-        testParseCommandSucc(
+        testParseSingleCommandSucc("zone-memory list", ZoneMemoryCmdArgs(rawArgs: ["list"].slice).with(\.action, .initialized(.list)))
+        testParseSingleCommandSucc("zone-memory list --json", ZoneMemoryCmdArgs(rawArgs: ["list", "--json"].slice).with(\.action, .initialized(.list)).with(\.json, true))
+        testParseSingleCommandSucc("zone-memory list --count", ZoneMemoryCmdArgs(rawArgs: ["list", "--count"].slice).with(\.action, .initialized(.list)).with(\.outputOnlyCount, true))
+        testParseSingleCommandSucc(
             "zone-memory clear --app-id com.example.app",
             ZoneMemoryCmdArgs(rawArgs: ["clear", "--app-id", "com.example.app"].slice)
                 .with(\.action, .initialized(.clear))
                 .with(\.appId, "com.example.app"),
         )
-        testParseCommandSucc("zone-memory clear --all", ZoneMemoryCmdArgs(rawArgs: ["clear", "--all"].slice).with(\.action, .initialized(.clear)).with(\.clearAll, true))
+        testParseSingleCommandSucc("zone-memory clear --all", ZoneMemoryCmdArgs(rawArgs: ["clear", "--all"].slice).with(\.action, .initialized(.clear)).with(\.clearAll, true))
 
         assertEquals(parseCommand("zone-memory list --all").errorOrNil, "zone-memory list doesn't support --all or --app-id")
         assertEquals(parseCommand("zone-memory clear").errorOrNil, "zone-memory clear requires --app-id <app-bundle-id> or --all")
         assertEquals(parseCommand("zone-memory clear --count").errorOrNil, "zone-memory clear doesn't support --count or --json")
-        assertEquals(parseCommand("zone-memory list --count --json").errorOrNil, "ERROR: Conflicting options: --count, --json")
+        assertEquals(parseCommand("zone-memory list --count --json").errorOrNil, "ERROR: Conflicting flags: --count, --json")
     }
 
     func testZoneMemoryListOutputsPersistedEntries() async throws {

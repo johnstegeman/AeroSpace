@@ -44,7 +44,7 @@ private func commandTelemetryPayload(_ command: any Command, _ env: CmdEnv) -> [
         payload["commandIsAutomation"] = .bool(commandSource != .hotkey && commandSource != .trayMenu && commandSource != .cli)
     }
     if let windowId = env.windowId {
-        payload["windowId"] = .int(Int(windowId))
+        payload["windowId"] = .int(Int(windowId.rawId))
     }
     if let workspaceName = env.workspaceName {
         payload["workspace"] = .string(workspaceName)

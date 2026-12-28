@@ -42,7 +42,7 @@ func runHeavyCompleteRefreshSession(
 
             await refreshModel_nonCancellable()
             try await refresh()
-            gcMonitors()
+            await gcMonitors()
 
             updateTrayText()
             SecureInputPanel.shared.refresh()

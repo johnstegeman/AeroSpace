@@ -1,6 +1,7 @@
 @testable import AppBundle
 import Common
 import XCTest
+import Testing
 
 @MainActor
 final class ZoneNewWindowPlacementTest: XCTestCase {
@@ -10,7 +11,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
         let workspace = Workspace.getOrCreate(byName: name)
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
-        try await window.relayoutWindow(on: workspace, forceTile: true)
+        try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
         XCTAssertTrue(window.parent === workspace.zoneContainers["center"], "No MRU window -> should land in center zone")
     }
 
@@ -20,7 +21,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
         let left = workspace.zoneContainers["left"]!
         let windowA = TestWindow.new(id: 1, parent: left)
         let windowB = TestWindow.new(id: 2, parent: workspace.rootTilingContainer)
-        try await windowB.relayoutWindow(on: workspace, forceTile: true)
+        try await windowB.relayoutWindow(on: workspace, .cancellable, forceTile: true)
         XCTAssertTrue(windowA.parent === left, "Existing window should stay in left zone")
         XCTAssertTrue(windowB.parent === left, "New window should follow MRU zone")
     }
@@ -28,7 +29,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
     func testNewWindow_fallbackToRoot_whenNoZones() async throws {
         let workspace = Workspace.getOrCreate(byName: name)
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
-        try await window.relayoutWindow(on: workspace, forceTile: true)
+        try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
         XCTAssertTrue(window.parent === workspace.rootTilingContainer, "No zones -> should fall back to rootTilingContainer")
     }
 
@@ -41,7 +42,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         XCTAssertNil(workspace.zoneContainers["center"])
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
-        try await window.relayoutWindow(on: workspace, forceTile: true)
+        try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
         XCTAssertTrue(window.parent === workspace.zoneContainers["secondary"]!)
     }
 
@@ -53,7 +54,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
 
         window.bindAsFloatingWindow(to: workspace)
 
-        XCTAssertTrue(window.parent === workspace)
+        XCTAssertTrue(window.parent === workspace.floatingWindowsContainer)
         XCTAssertFalse(center.children.contains { $0 === window })
         XCTAssertNotNil(workspace.zoneContainers["center"])
     }
@@ -66,7 +67,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
 
         applyRuntimePlacementDefaults(window)
 
-        XCTAssertTrue(window.parent === workspace, "[floating] should float matching apps without callback sugar")
+        XCTAssertTrue(window.parent === workspace.floatingWindowsContainer, "[floating] should float matching apps without callback sugar")
     }
 
     func testAppRouting_routesNewWindowToConfiguredZone() {
@@ -110,7 +111,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
         _ = TestWindow.new(id: 1, parent: main)
 
         let newWindow = TestWindow.new(id: 2, parent: workspace.rootTilingContainer)
-        try await newWindow.relayoutWindow(on: workspace, forceTile: true)
+        try await newWindow.relayoutWindow(on: workspace, .cancellable, forceTile: true)
 
         XCTAssertTrue(newWindow.parent === main, "Routes to missing zones should fall through to normal MRU placement")
     }
@@ -121,7 +122,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
         let workspace = Workspace.getOrCreate(byName: name)
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
 
-        try await window.relayoutWindow(on: workspace, forceTile: true)
+        try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
 
         XCTAssertTrue(window.parent === workspace.rootTilingContainer, "App routing should be a no-op when zones are inactive")
     }
@@ -137,7 +138,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
 
         workspace.focusedZone = "left"
         let newWindow = TestWindow.new(id: 2, parent: workspace.rootTilingContainer)
-        try await newWindow.relayoutWindow(on: workspace, forceTile: true)
+        try await newWindow.relayoutWindow(on: workspace, .cancellable, forceTile: true)
 
         XCTAssertTrue(newWindow.parent === left, "append policy should place the new window at the zone root")
     }
@@ -151,10 +152,10 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
 
         workspace.focusedZone = "left"
         let newWindow = TestWindow.new(id: 2, parent: workspace.rootTilingContainer)
-        try await newWindow.relayoutWindow(on: workspace, forceTile: true)
+        try await newWindow.relayoutWindow(on: workspace, .cancellable, forceTile: true)
 
         XCTAssertTrue(newWindow.parent === nested, "after-focused policy should insert relative to the zone-local MRU window")
-        XCTAssertEqual(newWindow.ownIndex, existing.ownIndex.orDie() + 1)
+        XCTAssertEqual(newWindow.ownIndex(in: .all), existing.ownIndex(in: .all).orDie() + 1)
     }
 
     func testNewWindow_appendHiddenPolicy_preservesActiveStackChild() async throws {
@@ -172,7 +173,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
 
         workspace.focusedZone = "left"
         let newWindow = TestWindow.new(id: 2, parent: workspace.rootTilingContainer)
-        try await newWindow.relayoutWindow(on: workspace, forceTile: true)
+        try await newWindow.relayoutWindow(on: workspace, .cancellable, forceTile: true)
 
         XCTAssertTrue(newWindow.parent === left, "append-hidden should still add the window to the target stack zone")
         XCTAssertTrue(left.mostRecentWindowRecursive === existing, "append-hidden should preserve the visible stack child")
@@ -199,7 +200,7 @@ final class ZoneNewWindowPlacementTest: XCTestCase {
         _ = TestWindow.new(id: 1, parent: main)
 
         let newWindow = TestWindow.new(id: 2, parent: workspace.rootTilingContainer)
-        try await newWindow.relayoutWindow(on: workspace, forceTile: true)
+        try await newWindow.relayoutWindow(on: workspace, .cancellable, forceTile: true)
 
         XCTAssertEqual(workspace.focusedZone, "left")
         XCTAssertTrue(newWindow.parent === main, "Stale hints should not override MRU placement")

@@ -9,7 +9,7 @@ struct SubscribeCmdArgsTest {
         let result = parseSubscribeCmdArgs(["focus-changed", "mode-changed"].slice)
         switch result {
             case .cmd(let args):
-                assertEquals(args.events, Set([.focusChanged, .monitorChanged, .windowRouted, .zoneFocused, .zonePresetChanged, .zoneLayoutChanged, .zoneWindowCountChanged, .modeChanged]))
+                assertEquals(args.events, Set([.focusChanged, .modeChanged]))
             case .help, .failure:
                 Issue.record("Expected success")
         }

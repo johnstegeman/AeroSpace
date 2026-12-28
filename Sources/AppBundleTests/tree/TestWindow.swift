@@ -1,23 +1,26 @@
 @testable import AppBundle
 import AppKit
 import Common
+import Testing
 
 final class TestWindow: Window, CustomStringConvertible {
     private var _rect: Rect?
+    private var _customTitle: String? = nil
     var isMacosFullscreenForTest = false
+    var isMacosMinimizedForTests = false
 
     @MainActor
-    private init(_ id: OpaqueWindowId, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?) {
+    private init(_ id: OpaqueWindowId, _ app: any AbstractApp, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?, _ title: String? = nil) {
         _rect = rect
-        customTitle = title
+        _customTitle = title
         super.init(id: id, app, lastFloatingSize: nil, parent: parent, adaptiveWeight: adaptiveWeight, index: INDEX_BIND_LAST)
     }
 
     @discardableResult
     @MainActor
-    static func new(id: OpaqueWindowId, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat = 1, rect: Rect? = nil) -> TestWindow {
-        let wi = TestWindow(id, parent, adaptiveWeight, rect)
-        TestApp.shared._windows.append(wi)
+    static func new(id: OpaqueWindowId, parent: NonLeafTreeNodeObject, app: any AbstractApp = TestApp.shared, adaptiveWeight: CGFloat = 1, rect: Rect? = nil, title: String? = nil) -> TestWindow {
+        let wi = TestWindow(id, app, parent, adaptiveWeight, rect, title)
+        (app as? TestApp)?._windows.append(wi)
         return wi
     }
 
@@ -33,7 +36,7 @@ final class TestWindow: Window, CustomStringConvertible {
         unbindFromParent()
     }
 
-    override func getTitle(_ cm: CancellationMode) async throws -> String { description }
+    override func getTitle(_ cm: CancellationMode) async throws -> String { _customTitle ?? description }
 
     @MainActor override func getAxRect(_ cm: CancellationMode) async throws -> Rect? { // todo change to not Optional
         _rect
@@ -44,6 +47,22 @@ final class TestWindow: Window, CustomStringConvertible {
     }
 
     override func isMacosFullscreen(_ cm: CancellationMode) async throws -> Bool { isMacosFullscreenForTest }
+
+    override func getMacosWindowNativeState(_ cm: CancellationMode) async throws -> MacosWindowNativeState {
+        if isMacosMinimizedForTests { return .nativeMinimized }
+        if isMacosFullscreenForTest { return .nativeFullscreen }
+        return .normal
+    }
+
+    override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+        guard let rect = _rect else { return }
+        _rect = Rect(
+            topLeftX: topLeft?.x ?? rect.topLeftX,
+            topLeftY: topLeft?.y ?? rect.topLeftY,
+            width: size?.width ?? rect.width,
+            height: size?.height ?? rect.height,
+        )
+    }
 }
 
 extension OpaqueWindowId: ExpressibleByIntegerLiteral {

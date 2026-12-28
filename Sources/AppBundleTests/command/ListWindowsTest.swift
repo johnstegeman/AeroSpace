@@ -86,27 +86,27 @@ struct ListWindowsTest {
         let focusedWindow = TestWindow.new(id: 21, parent: center)
         assertTrue(focusedWindow.focusWindow())
 
-        assertEquals([AeroObj.workspace(workspace)].format([
-            .interVar("zone"),
+        assertSucc([AeroObj.workspace(workspace)].format([
+            .interVar(.formatVar(.workspace(.zone))),
             .literal(" "),
-            .interVar("zone-layout"),
+            .interVar(.formatVar(.workspace(.zoneLayout))),
             .literal(" "),
-            .interVar("zone-window-count"),
-        ]), .success(["center h_tiles 1"]))
+            .interVar(.formatVar(.workspace(.zoneWindowCount))),
+        ]), ["center h_tiles 1"])
 
         let emptyWorkspace = Workspace.getOrCreate(byName: "empty")
-        assertEquals([AeroObj.workspace(emptyWorkspace)].format([
-            .interVar("zone"),
+        assertSucc([AeroObj.workspace(emptyWorkspace)].format([
+            .interVar(.formatVar(.workspace(.zone))),
             .literal(" "),
-            .interVar("zone-layout"),
+            .interVar(.formatVar(.workspace(.zoneLayout))),
             .literal(" "),
-            .interVar("zone-window-count"),
-        ]), .success(["NULL-ZONE NULL-ZONE-LAYOUT 0"]))
+            .interVar(.formatVar(.workspace(.zoneWindowCount))),
+        ]), ["NULL-ZONE NULL-ZONE-LAYOUT 0"])
 
-        assertEquals([
+        assertSucc([
             AeroObj.window(.forTest(window: focusedWindow, title: "focused")),
             AeroObj.window(.forTest(window: TestWindow.new(id: 22, parent: emptyWorkspace.rootTilingContainer), title: "plain")),
-        ].format([.interVar("window-zone")]), .success(["center", "NULL-ZONE"]))
+        ].format([.interVar(.formatVar(.window(.windowZone)))]), ["center", "NULL-ZONE"])
     }
 
     func testJsonFormatIncludesWindowZone() async throws {

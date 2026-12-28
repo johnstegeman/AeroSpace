@@ -1,4 +1,6 @@
 @testable import AppBundle
+import Common
+import Testing
 import XCTest
 
 @MainActor
@@ -6,9 +8,9 @@ final class TrayMenuModelTest: XCTestCase {
     override func setUp() async throws { setUpWorkspacesForTests() }
 
     func testUpdateTrayTextShowsFocusedZoneInStatusBar() {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        assertTrue(mainMonitor.setActiveWorkspace(workspace))
+        assertTrue(mainMonitorInfo.setVisibleWorkspace(workspace))
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
 
         let centerWindow = TestWindow.new(id: 1, parent: workspace.zoneContainers["center"].orDie())
@@ -32,9 +34,9 @@ final class TrayMenuModelTest: XCTestCase {
     }
 
     func testUpdateTrayTextUsesFocusedZoneHintWhenWorkspaceIsEmpty() {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        assertTrue(mainMonitor.setActiveWorkspace(workspace))
+        assertTrue(mainMonitorInfo.setVisibleWorkspace(workspace))
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         workspace.focusedZone = "left"
 

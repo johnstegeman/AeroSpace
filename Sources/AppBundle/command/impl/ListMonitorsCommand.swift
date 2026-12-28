@@ -6,7 +6,6 @@ struct ListMonitorsCommand: Command {
     /*conforms*/ let shouldResetClosedWindowsCache = false
 
     func run(_ env: CmdEnv, _ io: CmdIo) -> BinaryExitCode {
-        let focus = globalFocus
         var result = globalSortedMonitorInfos
         if let focused = args.focused {
             result = result.filter { (monitor) in (monitor.visibleWorkspace == globalFocus.workspace) == focused }

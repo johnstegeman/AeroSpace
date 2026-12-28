@@ -104,7 +104,6 @@ final class MacWindow: Window {
         if !skipClosedWindowsCache { cacheClosedWindowIfNeeded() }
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace
-        let focus = globalFocus
         if let deadWindowWorkspace, deadWindowWorkspace == globalFocus.workspace ||
             deadWindowWorkspace == prevFocusedWorkspace && prevFocusedWorkspaceDate.distance(to: .now) < 1
         {
@@ -156,7 +155,6 @@ final class MacWindow: Window {
                 // Check for isHiddenInCorner for the second time because of the suspension point above
                 if isHiddenInCorner { return }
                 refreshLastFloatingSize(from: windowRect)
-                let topLeftCorner = windowRect.topLeftCorner
                 let monitorRect = windowRect.center.monitorApproximation.rect // Similar to layoutFloatingWindow. Non idempotent
                 prevUnhiddenProportionalPositionInsideWorkspaceRect =
                     floatingWindowProportionalPosition(of: windowRect.topLeftCorner, in: monitorRect)

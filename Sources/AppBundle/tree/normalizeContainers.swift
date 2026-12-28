@@ -51,7 +51,11 @@ extension TilingContainer {
             if children.isEmpty && !isZoneContainer {
                 unbindFromParent()
             }
-            if inhabitedChildrenCount == 1 && config.enableNormalizationFlattenContainers {
+            if isZoneContainer {
+                // Zone containers must stay alive and inhabited even when they are empty (or hold a single
+                // stacked window), otherwise the parent layout stops distributing width to them.
+                lifeStatus = .alive
+            } else if inhabitedChildrenCount == 1 && config.enableNormalizationFlattenContainers {
                 lifeStatus = .mustBeFlattened
             } else {
                 lifeStatus = inhabitedChildrenCount > 0 ? .alive : .deadOrInvisible

@@ -232,7 +232,7 @@
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = "";
+				SWIFT_VERSION = 6;
 				TOOLCHAINS = "${XCODEGEN_TOOLCHAINS}";
 			};
 			name = Debug;
@@ -309,7 +309,7 @@
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = "";
+				SWIFT_VERSION = 6;
 				TOOLCHAINS = "${XCODEGEN_TOOLCHAINS}";
 			};
 			name = Release;

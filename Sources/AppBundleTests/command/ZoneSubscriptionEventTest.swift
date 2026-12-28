@@ -1,6 +1,7 @@
 @testable import AppBundle
 import Common
 import XCTest
+import Testing
 
 @MainActor
 final class ZoneSubscriptionEventTest: XCTestCase {
@@ -16,7 +17,7 @@ final class ZoneSubscriptionEventTest: XCTestCase {
     }
 
     func testRestoreZoneMemoryBroadcastsWindowRoutedEvent() async {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         let window = TestWindow.new(id: 1, parent: workspace.zoneContainers["right"].orDie())
         let profile = MonitorProfile([workspace.workspaceMonitorInfo])
@@ -41,7 +42,7 @@ final class ZoneSubscriptionEventTest: XCTestCase {
     }
 
     func testFocusZoneOnEmptyZoneBroadcastsZoneFocusedEvent() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
 
         let center = workspace.zoneContainers["center"].orDie()
@@ -71,7 +72,7 @@ final class ZoneSubscriptionEventTest: XCTestCase {
             ZoneDefinition(id: "center", width: 0.50, layout: .tiles),
             ZoneDefinition(id: "right", width: 0.25, layout: .tiles),
         ])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         await Task.yield()
 
@@ -92,7 +93,7 @@ final class ZoneSubscriptionEventTest: XCTestCase {
     }
 
     func testMoveNodeToZoneBroadcastsZoneWindowCountChangedEvents() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         _ = TestWindow.new(id: 1, parent: workspace.zoneContainers["left"].orDie())
         let focusedWindow = TestWindow.new(id: 2, parent: workspace.zoneContainers["center"].orDie())
@@ -120,7 +121,7 @@ final class ZoneSubscriptionEventTest: XCTestCase {
     }
 
     func testZoneLayoutDiffBroadcastsZoneLayoutChangedEvent() async {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         primeZoneEventBroadcastTracking()
 

@@ -1,13 +1,15 @@
 @testable import AppBundle
 import AppKit
+import Common
 import XCTest
+import Testing
 
 @MainActor
 final class StackLayoutTest: XCTestCase {
     override func setUp() async throws { setUpWorkspacesForTests() }
 
     func testLayoutStackLaysOutActiveChildLast() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         let stack = TilingContainer(parent: workspace.rootTilingContainer, adaptiveWeight: 1, .v, .stack, index: INDEX_BIND_LAST)
         LayoutOrderWindow.layoutOrder = []
         _ = LayoutOrderWindow.new(id: 1, parent: stack)
@@ -22,16 +24,16 @@ final class StackLayoutTest: XCTestCase {
 }
 
 private final class LayoutOrderWindow: Window {
-    nonisolated(unsafe) static var layoutOrder: [UInt32] = []
+    nonisolated(unsafe) static var layoutOrder: [OpaqueWindowId] = []
 
     @MainActor
-    private init(_ id: UInt32, _ parent: NonLeafTreeNodeObject) {
+    private init(_ id: OpaqueWindowId, _ parent: NonLeafTreeNodeObject) {
         super.init(id: id, TestApp.shared, lastFloatingSize: nil, parent: parent, adaptiveWeight: 1, index: INDEX_BIND_LAST)
     }
 
     @discardableResult
     @MainActor
-    static func new(id: UInt32, parent: NonLeafTreeNodeObject) -> LayoutOrderWindow {
+    static func new(id: OpaqueWindowId, parent: NonLeafTreeNodeObject) -> LayoutOrderWindow {
         let window = LayoutOrderWindow(id, parent)
         TestApp.shared._windows.append(window)
         return window
@@ -46,14 +48,12 @@ private final class LayoutOrderWindow: Window {
         unbindFromParent()
     }
 
-    override var title: String {
-        get async { "LayoutOrderWindow(\(windowId))" }
-    }
+    override func getTitle(_ cm: CancellationMode) async throws -> String { "LayoutOrderWindow(\(windowId))" }
 
     @MainActor
-    override func getAxRect() async throws -> Rect? { nil }
+    override func getAxRect(_ cm: CancellationMode) async throws -> Rect? { nil }
 
-    override func setAxFrame(_ topLeft: CGPoint?, _ size: CGSize?) {
+    override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
         Self.layoutOrder.append(windowId)
     }
 }

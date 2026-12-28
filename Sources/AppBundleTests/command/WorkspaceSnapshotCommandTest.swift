@@ -2,24 +2,25 @@
 import Common
 import Foundation
 import XCTest
+import Testing
 
 @MainActor
 final class WorkspaceSnapshotCommandTest: XCTestCase {
     override func setUp() async throws { setUpWorkspacesForTests() }
 
     func testParse() {
-        XCTAssertEqual((parseCommand("workspace-snapshot save dev").cmdOrDie as? WorkspaceSnapshotCommand)?.args.action.val, .save)
-        XCTAssertEqual((parseCommand("workspace-snapshot save dev").cmdOrDie as? WorkspaceSnapshotCommand)?.args.name.val, "dev")
+        XCTAssertEqual((parseSingleCommand("workspace-snapshot save dev") as? WorkspaceSnapshotCommand)?.args.action.val, .save)
+        XCTAssertEqual((parseSingleCommand("workspace-snapshot save dev") as? WorkspaceSnapshotCommand)?.args.name.val, "dev")
         XCTAssertEqual(parseCommand("workspace-snapshot save bad/name").errorOrNil, "ERROR: Snapshot name must match [a-zA-Z0-9_-]+, got 'bad/name'")
     }
 
     func testSaveSnapshotWritesZonesAndFloatingWindows() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         _ = TestWindow.new(id: 1, parent: workspace.zoneContainers["left"].orDie())
-        _ = TestWindow.new(id: 2, parent: workspace)
+        _ = TestWindow.new(id: 2, parent: workspace.floatingWindowsContainer)
 
-        let args = (parseCommand("workspace-snapshot save dev").cmdOrDie as! WorkspaceSnapshotCommand).args
+        let args = (parseSingleCommand("workspace-snapshot save dev") as! WorkspaceSnapshotCommand).args
         let result = try await WorkspaceSnapshotCommand(args: args).run(.defaultEnv, .emptyStdin)
         XCTAssertEqual(result.exitCode.rawValue, 0)
 
@@ -37,7 +38,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
 
     func testRestoreSnapshotRebindsWindows() async throws {
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         let left = workspace.zoneContainers["left"].orDie()
         let center = workspace.zoneContainers["center"].orDie()
@@ -57,7 +58,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
 
-        let args = (parseCommand("workspace-snapshot restore restore-me").cmdOrDie as! WorkspaceSnapshotCommand).args
+        let args = (parseSingleCommand("workspace-snapshot restore restore-me") as! WorkspaceSnapshotCommand).args
         let result = try await WorkspaceSnapshotCommand(args: args).run(.defaultEnv, .emptyStdin)
         XCTAssertEqual(result.exitCode.rawValue, 0)
         XCTAssertTrue(window.parent === left)
@@ -66,7 +67,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
 
     func testRestoreSnapshotEnsuresZonesBeforeRebinding() async throws {
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         XCTAssertTrue(workspace.zoneContainers.isEmpty)
         let window = TestWindow.new(id: 4, parent: workspace.rootTilingContainer)
 
@@ -84,7 +85,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
 
-        let args = (parseCommand("workspace-snapshot restore restore-zones").cmdOrDie as! WorkspaceSnapshotCommand).args
+        let args = (parseSingleCommand("workspace-snapshot restore restore-zones") as! WorkspaceSnapshotCommand).args
         let result = try await WorkspaceSnapshotCommand(args: args).run(.defaultEnv, .emptyStdin)
         XCTAssertEqual(result.exitCode.rawValue, 0)
         XCTAssertTrue(window.parent === workspace.zoneContainers["left"])
@@ -92,7 +93,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
 
     func testRestoreSnapshotWarnsWhenZoneAssignmentsAreSkipped() async throws {
         setTestMonitorsOverride([FakeMonitor.standard])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         let window = TestWindow.new(id: 5, parent: workspace.rootTilingContainer)
 
         let snapshot: [String: Any] = [
@@ -109,8 +110,8 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
 
-        let io = CmdIo(stdin: .emptyStdin)
-        let args = (parseCommand("workspace-snapshot restore restore-skip").cmdOrDie as! WorkspaceSnapshotCommand).args
+        let io = CmdIoImpl.emptyStdinIgnoringOut
+        let args = (parseSingleCommand("workspace-snapshot restore restore-skip") as! WorkspaceSnapshotCommand).args
         let result = try await WorkspaceSnapshotCommand(args: args).run(.defaultEnv, io)
 
         XCTAssertEqual(result.rawValue, 0)
@@ -120,7 +121,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
 
     func testRestoreSnapshotMatchesSameAppWindowsByTitleWhenAvailable() async throws {
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         let left = workspace.zoneContainers["left"].orDie()
         let right = workspace.zoneContainers["right"].orDie()
@@ -142,7 +143,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
 
-        let args = (parseCommand("workspace-snapshot restore restore-titles").cmdOrDie as! WorkspaceSnapshotCommand).args
+        let args = (parseSingleCommand("workspace-snapshot restore restore-titles") as! WorkspaceSnapshotCommand).args
         let result = try await WorkspaceSnapshotCommand(args: args).run(.defaultEnv, .emptyStdin)
 
         XCTAssertEqual(result.exitCode.rawValue, 0)
@@ -151,10 +152,10 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
     }
 
     func testSaveSnapshotIncludesNonZonedTilingWindows() async throws {
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         _ = TestWindow.new(id: 20, parent: workspace.rootTilingContainer, title: "tiling")
 
-        let args = (parseCommand("workspace-snapshot save plain").cmdOrDie as! WorkspaceSnapshotCommand).args
+        let args = (parseSingleCommand("workspace-snapshot save plain") as! WorkspaceSnapshotCommand).args
         let result = try await WorkspaceSnapshotCommand(args: args).run(.defaultEnv, .emptyStdin)
         XCTAssertEqual(result.exitCode.rawValue, 0)
 
@@ -168,8 +169,8 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
     }
 
     func testRestoreSnapshotRebindsNonZonedTilingWindows() async throws {
-        let workspace = focus.workspace
-        let window = TestWindow.new(id: 21, parent: workspace, title: "plain-tiling")
+        let workspace = globalFocus.workspace
+        let window = TestWindow.new(id: 21, parent: workspace.rootTilingContainer, title: "plain-tiling")
 
         let snapshot: [String: Any] = [
             "version": 2,
@@ -185,7 +186,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
 
-        let args = (parseCommand("workspace-snapshot restore restore-plain").cmdOrDie as! WorkspaceSnapshotCommand).args
+        let args = (parseSingleCommand("workspace-snapshot restore restore-plain") as! WorkspaceSnapshotCommand).args
         let result = try await WorkspaceSnapshotCommand(args: args).run(.defaultEnv, .emptyStdin)
 
         XCTAssertEqual(result.exitCode.rawValue, 0)
@@ -194,7 +195,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
 
     func testRestoreSnapshotSupportsLegacyEntryFormatWithoutTitle() async throws {
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        let workspace = focus.workspace
+        let workspace = globalFocus.workspace
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         let left = workspace.zoneContainers["left"].orDie()
         let center = workspace.zoneContainers["center"].orDie()
@@ -214,7 +215,7 @@ final class WorkspaceSnapshotCommandTest: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
 
-        let args = (parseCommand("workspace-snapshot restore restore-legacy").cmdOrDie as! WorkspaceSnapshotCommand).args
+        let args = (parseSingleCommand("workspace-snapshot restore restore-legacy") as! WorkspaceSnapshotCommand).args
         let result = try await WorkspaceSnapshotCommand(args: args).run(.defaultEnv, .emptyStdin)
 
         XCTAssertEqual(result.exitCode.rawValue, 0)

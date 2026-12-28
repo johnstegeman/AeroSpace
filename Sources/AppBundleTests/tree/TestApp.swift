@@ -1,5 +1,6 @@
 @testable import AppBundle
 import Common
+import Testing
 
 final class TestApp: AbstractApp {
     let pid: Int32

@@ -597,15 +597,16 @@ private func parseOnMonitorChangedCallback(_ raw: OrderedJson, _ backtrace: Conf
 
 private func parseCommandsValue(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [any Command]? {
     if let str = raw.asStringOrNil {
-        return parseCommand(str, allowExecAndForget: true, allowEval: false).toResult().toParsedConfig(backtrace).getOrNil(appendErrorTo: &c.errors)
+        return parseCommand(str, allowExecAndForget: true, allowEval: false).toResult().toParsedConfig(backtrace)
+            .getOrNil(appendErrorTo: &c.errors)?.flatten()
     }
     if let arr = raw.asArrayOrNil {
         var cmds: [any Command] = []
         for (index, elem) in arr.enumerated() {
             let bt = backtrace + .index(index)
             if let str = elem.asStringOrNil {
-                if let cmd = parseCommand(str, allowExecAndForget: true, allowEval: false).toResult().toParsedConfig(bt).getOrNil(appendErrorTo: &c.errors) {
-                    cmds.append(cmd)
+                if let shell = parseCommand(str, allowExecAndForget: true, allowEval: false).toResult().toParsedConfig(bt).getOrNil(appendErrorTo: &c.errors) {
+                    cmds += shell.flatten()
                 }
             } else {
                 c.errors.append(expectedActualTypeDiagnostic(expected: .string, actual: elem.tomlType, bt))

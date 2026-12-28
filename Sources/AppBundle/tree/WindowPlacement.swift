@@ -55,14 +55,14 @@ func resolveNewTilingWindowPlacement(
     {
         return decision
     }
-    if let mruWindow, let tilingParent = mruWindow.parent as? TilingContainer {
+    if let (tilingParent, index) = workspace.mostRecentWindowRecursive?.nearestAliveTilingParent() {
         return WindowTilingPlacementDecision(
             source: .mruContainer,
             zoneName: nil,
             bindingData: BindingData(
                 parent: tilingParent,
                 adaptiveWeight: WEIGHT_AUTO,
-                index: mruWindow.ownIndex.orDie() + 1,
+                index: index + 1,
             ),
         )
     }
@@ -125,7 +125,7 @@ func recordPlacement(_ decision: WindowTilingPlacementDecision, for window: Wind
     window.lastPlacementRecord = WindowPlacementRecord(source: decision.source, zoneName: decision.zoneName)
     var payload: [String: TelemetryValue] = [
         "source": .string(decision.source.rawValue),
-        "windowId": .int(Int(window.windowId)),
+        "windowId": .int(Int(window.windowId.rawId)),
     ]
     if let zoneName = decision.zoneName {
         payload["zoneName"] = .string(zoneName)

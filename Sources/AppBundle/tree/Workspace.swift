@@ -80,7 +80,6 @@ final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
         for name in config.persistentWorkspaces {
             _ = getOrCreate(byName: name) // Make sure that all persistent workspaces are "cached"
         }
-        let focus = globalFocus
         let garbage = workspaceNameToWorkspace.values.filter { workspace in
             !config.persistentWorkspaces.contains(workspace.name) &&
                 workspace.isEffectivelyEmpty &&
@@ -101,11 +100,37 @@ final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
     nonisolated func hash(into hasher: inout Hasher) { hasher.combine(name) }
 }
 
+
+/// Horizontal weight of a zone container.
+///
+/// `TreeNode.getWeight` dies for detached nodes (e.g. a workspace that is currently not bound to a monitor,
+/// which happens during startup and on monitor reconfiguration). Zone containers are direct children of the
+/// root tiling container, so `adaptiveWeight` carries the same information and is always safe to read.
+@MainActor
+func zoneHorizontalWeight(_ container: TilingContainer) -> CGFloat? {
+    guard container.parent != nil else { return nil }
+    if let root = container.parent as? TilingContainer, root.layout == .tiles, root.orientation == .h {
+        return container.rawAdaptiveWeight
+    }
+    guard container.nodeWorkspace?.parent != nil else { return nil }
+    return container.getWeight(.h)
+}
+
+/// `TreeNode.setWeight` dies when the container is detached from the tree or when its parent is not a
+/// horizontal tiling container. Zone weights are always horizontal, so skip instead of dying.
+@MainActor
+@discardableResult
+func setZoneHorizontalWeight(_ container: TilingContainer, _ newValue: CGFloat) -> Bool {
+    guard let root = container.parent as? TilingContainer, root.orientation == .h, root.layout == .tiles else { return false }
+    container.setWeight(.h, newValue)
+    return true
+}
+
 extension Workspace {
     struct MeetingModeSnapshot {
         let zoneDefinitions: [ZoneDefinition]
         let windowZoneAssignments: [OpaqueWindowId: String?]
-        let zoneWindowOrder: [String: [UInt32]]
+        let zoneWindowOrder: [String: [OpaqueWindowId]]
         let previouslyFocusedWindowId: OpaqueWindowId?
         let focusedZone: String?
         let savedZoneWeights: [String: CGFloat]?
@@ -114,12 +139,12 @@ extension Workspace {
     }
 
     @MainActor
-    private func zoneGeometryMatches(_ monitor: Monitor) -> Bool {
+    private func zoneGeometryMatches(_ monitor: MonitorInfo) -> Bool {
         guard !zoneContainers.isEmpty else { return true }
         let currentProfile = MonitorProfile([monitor])
         guard activeZoneProfile == nil || activeZoneProfile == currentProfile else { return false }
         let totalWeight = activeZoneDefinitions
-            .compactMap { zoneContainers[$0.id]?.getWeight(.h) }
+            .compactMap { zoneContainers[$0.id].flatMap(zoneHorizontalWeight) }
             .reduce(0, +)
         let expectedWidth = monitor.visibleRectPaddedByOuterGaps.width
         guard totalWeight > 0, expectedWidth > 0 else { return true }
@@ -135,7 +160,7 @@ extension Workspace {
         var raw: [(id: String, weight: CGFloat, layout: Layout)] = []
         for def in defs {
             let container = zoneContainers[def.id]
-            let weight = saved?[def.id] ?? container?.getWeight(.h) ?? CGFloat(def.width)
+            let weight = saved?[def.id] ?? container.flatMap(zoneHorizontalWeight) ?? CGFloat(def.width)
             let layout = container?.layout ?? def.layout
             raw.append((def.id, weight, layout))
         }
@@ -159,9 +184,9 @@ extension Workspace {
             guard let container = zoneContainers[def.id] else { continue }
             if def.id == focusModeZone {
                 let focusedWeight = max(0, totalWeight - CGFloat(config.zones.focusModeCollapsedWidth) * max(0, nonFocusedCount))
-                container.setWeight(.h, focusedWeight)
+                setZoneHorizontalWeight(container, focusedWeight)
             } else {
-                container.setWeight(.h, CGFloat(config.zones.focusModeCollapsedWidth))
+                setZoneHorizontalWeight(container, CGFloat(config.zones.focusModeCollapsedWidth))
             }
         }
     }
@@ -186,13 +211,11 @@ extension Workspace {
             case .append:
                 return BindingData(parent: zone, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
             case .afterFocused:
-                if let zoneWindow = zone.mostRecentWindowRecursive,
-                   let parent = zoneWindow.parent as? TilingContainer
-                {
+                if let (parent, index) = zone.mostRecentWindowRecursive?.nearestAliveTilingParent() {
                     return BindingData(
                         parent: parent,
                         adaptiveWeight: WEIGHT_AUTO,
-                        index: zoneWindow.ownIndex.orDie() + 1,
+                        index: index + 1,
                     )
                 }
                 return BindingData(parent: zone, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
@@ -372,7 +395,7 @@ extension Workspace {
 
         let monitorRect = workspaceMonitorInfo.visibleRect
         let effectiveWeight: (String, TilingContainer) -> CGFloat = { [saved = savedZoneWeights] name, container in
-            saved?[name] ?? container.getWeight(.h)
+            saved?[name] ?? zoneHorizontalWeight(container) ?? 0
         }
         let totalWeight = containers.reduce(0.0) { $0 + effectiveWeight($1.0, $1.1) }
         guard totalWeight > 0 else { return nil }
@@ -408,7 +431,7 @@ extension Workspace {
 
         let monitorRect = workspaceMonitorInfo.visibleRect
         let effectiveWeight: (String, TilingContainer) -> CGFloat = { [saved = savedZoneWeights] name, container in
-            saved?[name] ?? container.getWeight(.h)
+            saved?[name] ?? zoneHorizontalWeight(container) ?? 0
         }
         let totalWeight = containers.reduce(0.0) { $0 + effectiveWeight($1.0, $1.1) }
         guard totalWeight > 0 else { return nil }

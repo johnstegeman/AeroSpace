@@ -7,6 +7,9 @@ open class TreeNode: Equatable, AeroAny {
     fileprivate final weak var _parent: NonLeafTreeNodeObject? = nil
     final var parent: NonLeafTreeNodeObject? { _parent }
     private var adaptiveWeight: CGFloat
+
+    /// Raw stored weight, without `getWeight`'s requirements (bound parent, tiles layout, matching orientation)
+    var rawAdaptiveWeight: CGFloat { adaptiveWeight }
     let _mruChildren: MruStack<TreeNode> = MruStack()
     // Usages:
     // - resize with mouse

@@ -1,20 +1,21 @@
 @testable import AppBundle
 import Common
 import XCTest
+import Testing
 
 @MainActor
 final class MoveNodeToZoneCommandTest: XCTestCase {
     override func setUp() async throws {
         setUpWorkspacesForTests()
         setTestMonitorsOverride([FakeMonitor.ultrawide])
-        XCTAssertTrue(mainMonitor.setActiveWorkspace(focus.workspace))
+        XCTAssertTrue(mainMonitorInfo.setVisibleWorkspace(globalFocus.workspace))
     }
 
     func testParse() {
-        XCTAssertEqual((parseCommand("move-node-to-zone left").cmdOrDie as? MoveNodeToZoneCommand)?.args.zone.val, "left")
-        XCTAssertEqual((parseCommand("move-node-to-zone center").cmdOrDie as? MoveNodeToZoneCommand)?.args.zone.val, "center")
-        XCTAssertEqual((parseCommand("move-node-to-zone right").cmdOrDie as? MoveNodeToZoneCommand)?.args.zone.val, "right")
-        XCTAssertEqual((parseCommand("move-node-to-zone foo").cmdOrDie as? MoveNodeToZoneCommand)?.args.zone.val, "foo")
+        XCTAssertEqual((parseSingleCommand("move-node-to-zone left") as? MoveNodeToZoneCommand)?.args.zone.val, "left")
+        XCTAssertEqual((parseSingleCommand("move-node-to-zone center") as? MoveNodeToZoneCommand)?.args.zone.val, "center")
+        XCTAssertEqual((parseSingleCommand("move-node-to-zone right") as? MoveNodeToZoneCommand)?.args.zone.val, "right")
+        XCTAssertEqual((parseSingleCommand("move-node-to-zone foo") as? MoveNodeToZoneCommand)?.args.zone.val, "foo")
         XCTAssertNotNil(parseCommand("move-node-to-zone").errorOrNil)
     }
 
@@ -30,11 +31,11 @@ final class MoveNodeToZoneCommandTest: XCTestCase {
         _ = existing.focusWindow()
         _ = moved.focusWindow()
 
-        let command = parseCommand("move-node-to-zone left").cmdOrDie as! MoveNodeToZoneCommand
+        let command = parseSingleCommand("move-node-to-zone left") as! MoveNodeToZoneCommand
         _ = try await command.run(.defaultEnv, .emptyStdin)
 
         XCTAssertTrue(moved.parent === nested, "Manual move should use the destination zone's insertion policy")
-        XCTAssertEqual(moved.ownIndex, existing.ownIndex.orDie() + 1)
+        XCTAssertEqual(moved.ownIndex(in: .all), existing.ownIndex(in: .all).orDie() + 1)
     }
 
     func testMoveToSameZone_afterFocused_doesNotCrashOnLastChild() async throws {
@@ -49,10 +50,10 @@ final class MoveNodeToZoneCommandTest: XCTestCase {
         _ = existing.focusWindow()
         _ = moved.focusWindow()
 
-        let command = parseCommand("move-node-to-zone left").cmdOrDie as! MoveNodeToZoneCommand
+        let command = parseSingleCommand("move-node-to-zone left") as! MoveNodeToZoneCommand
         _ = try await command.run(.defaultEnv, .emptyStdin)
 
         XCTAssertTrue(moved.parent === nested, "Moving into the current zone should keep the window in the same insertion parent")
-        XCTAssertEqual(moved.ownIndex, 1, "Reapplying after-focused placement in the same parent should not shift the last child out of range")
+        XCTAssertEqual(moved.ownIndex(in: .all), 1, "Reapplying after-focused placement in the same parent should not shift the last child out of range")
     }
 }

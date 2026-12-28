@@ -55,7 +55,27 @@ func setUpWorkspacesForTests() {
     config.modes = [mainModeId: Mode(bindings: [:])]
     config.persistentWorkspaces = []
 
+    // Fork zone state
+    ZoneMemory.shared = ZoneMemory(
+        storageURL: FileManager.default.temporaryDirectory
+            .appendingPathComponent("aerospace-zone-memory-tests-\(UUID().uuidString).json")
+    )
+    activeZonePresetName = nil
+    activeMonitorProfileName = nil
+    zonesDisabledByProfile = false
+    monitorProfileManagedZoneLayout = false
+    setTestMonitorsOverride(nil)
+
     for workspace in Workspace.all {
+        workspace.zoneContainers = [:]
+        workspace.activeZoneProfile = nil
+        workspace.savedRootOrientation = nil
+        workspace.focusedZone = nil
+        workspace.mruZones = []
+        workspace.savedZoneWeights = nil
+        workspace.focusModeZone = nil
+        workspace.meetingModeSnapshot = nil
+        workspace.activeZoneDefinitions = []
         for child in workspace.children {
             child.unbindFromParent()
         }
@@ -70,6 +90,8 @@ func setUpWorkspacesForTests() {
     TestApp.shared.windows = []
 
     global_layoutForNextDetectedWindow = nil
+    broadcastEventForTesting = nil
+    resetCapturedWindowActionsForTests()
 }
 
 extension ParsedCmd {
@@ -131,3 +153,62 @@ extension FocusCommand {
 }
 
 func parseCommand(_ raw: String) -> ParsedCmd<Shell<any Command>> { parseCommand(raw, allowExecAndForget: true, allowEval: true) }
+
+@MainActor
+func setTestMonitorsOverride(_ monitors: [MonitorInfo]?) {
+    unsafe testMonitorInfosOverride = monitors
+    rearrangeMonitors()
+    lastKnownMonitorTopology = [] // Force gcMonitors to notice the change
+}
+
+func resetTestMonitorsOverride() {
+    unsafe testMonitorInfosOverride = nil
+}
+
+struct FakeMonitor: MonitorInfo {
+    let monitorAppKitNsScreenScreensId: Int
+    let name: String
+    let rect: Rect
+    let visibleRect: Rect
+    let width: CGFloat
+    let height: CGFloat
+    let isMain: Bool
+
+    init(width: CGFloat, height: CGFloat, topLeftX: CGFloat = 0, topLeftY: CGFloat = 0, name: String = "Fake", monitorAppKitNsScreenScreensId: Int = 1, isMain: Bool = false) {
+        let rect = Rect(topLeftX: topLeftX, topLeftY: topLeftY, width: width, height: height)
+        self.monitorAppKitNsScreenScreensId = monitorAppKitNsScreenScreensId
+        self.name = name
+        self.rect = rect
+        visibleRect = rect
+        self.width = width
+        self.height = height
+        self.isMain = isMain
+    }
+
+    static var ultrawide: FakeMonitor {
+        FakeMonitor(width: 3440, height: 1440, name: "AG493UG7R4", monitorAppKitNsScreenScreensId: 1, isMain: true)
+    }
+
+    static var standard: FakeMonitor {
+        FakeMonitor(width: 1920, height: 1080, name: "Laptop", monitorAppKitNsScreenScreensId: 1, isMain: true)
+    }
+}
+
+extension MonitorInfo {
+    /// Fork tests use this to ask which workspace is visible on a monitor (upstream: Monitor.visibleWorkspace)
+    @MainActor var activeWorkspace: Workspace {
+        let monitor = toMonitorOrRearrangeMonitors()
+        return monitor.getWorkspacesContainerOrCreate().getVisibleWorkspaceOrCreate(parent: monitor)
+    }
+}
+
+func parseSingleCommand(_ raw: String) -> any Command {
+    let shell: Shell<any Command> = switch parseCommand(raw) {
+        case .cmd(let shell): shell
+        default: dieT("Can't parse command: \(raw)")
+    }
+    return switch shell {
+        case .cmd(let command): command
+        default: dieT("Expected a single command, got: \(shell)")
+    }
+}

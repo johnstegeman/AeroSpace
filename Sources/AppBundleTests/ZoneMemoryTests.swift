@@ -1,6 +1,8 @@
 @testable import AppBundle
+import Common
 import Foundation
 import XCTest
+import Testing
 
 @MainActor
 final class ZoneMemoryTests: XCTestCase {
@@ -33,7 +35,7 @@ final class ZoneMemoryTests: XCTestCase {
         let existing = TestWindow.new(id: 1, parent: right)
         let window = TestWindow.new(id: 2, parent: right)
 
-        let profile = MonitorProfile(monitors)
+        let profile = MonitorProfile(globalSortedMonitorInfos)
         ZoneMemory.shared.rememberZone("right", for: existing, profile: profile)
         ZoneMemory.shared.rememberZone("right", for: window, profile: profile)
 
@@ -42,11 +44,11 @@ final class ZoneMemoryTests: XCTestCase {
 
         let restoredRight = workspace.zoneContainers["right"]!
         XCTAssertTrue(window.parent === restoredRight, "Zone-memory restore should rebind into the destination zone")
-        XCTAssertEqual(window.ownIndex, existing.ownIndex.orDie() + 1)
+        XCTAssertEqual(window.ownIndex(in: .all), existing.ownIndex(in: .all).orDie() + 1)
     }
 
     func testBatchUpdateSavesOnce() {
-        let profile = MonitorProfile(monitors)
+        let profile = MonitorProfile(globalSortedMonitorInfos)
 
         ZoneMemory.shared.withBatchUpdate {
             ZoneMemory.shared.rememberZone("left", forBundleId: "com.example.one", profile: profile)
@@ -77,14 +79,14 @@ final class ZoneMemoryTests: XCTestCase {
         config.meeting = MeetingConfig(preset: nil, appIds: ["com.example.placeholder"], supportAppIds: [], meetingZone: "main", supportZone: "tools")
         workspace.ensureZoneContainers(for: FakeMonitor.ultrawide)
         let toolWindow = TestWindow.new(id: 1, parent: workspace.zoneContainers["tools"]!)
-        let testProfile = MonitorProfile(monitors)
+        let testProfile = MonitorProfile(globalSortedMonitorInfos)
         ZoneMemory.shared.rememberZone("tools", for: toolWindow, profile: testProfile)
         XCTAssertTrue(toolWindow.focusWindow())
 
         _ = try await enableMeetingMode(
             on: workspace,
             monitor: FakeMonitor(width: 5120, height: 1440),
-            CmdIo(stdin: .emptyStdin)
+            CmdIoImpl.emptyStdinIgnoringOut
         )
 
         workspace.ensureZoneContainers(for: FakeMonitor.standard)
