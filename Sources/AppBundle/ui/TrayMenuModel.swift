@@ -31,13 +31,31 @@ enum AxPermissionStatus: Equatable {
 @MainActor func updateTrayText() {
     let sortedMonitors = globalSortedMonitorInfos
     let focus = globalFocus
+    let zoneIndicator: String = {
+        let zoneContainers = globalFocus.workspace.zoneContainers
+        guard !zoneContainers.isEmpty else { return "" }
+        let activeZoneName: String? = if let window = globalFocus.windowOrNil,
+                                         let container = window.parents.first(where: { ($0 as? TilingContainer)?.isZoneContainer == true }) as? TilingContainer
+        {
+            zoneContainers.first { $0.value === container }?.key
+        } else {
+            globalFocus.workspace.focusedZone
+        }
+        let parts = globalFocus.workspace.activeZoneDefinitions.compactMap { def -> String? in
+            guard zoneContainers[def.id] != nil else { return nil }
+            return activeZoneName == def.id ? "[\(def.id)]" : def.id
+        }
+        return parts.isEmpty ? "" : " : " + parts.joined(separator: " ")
+    }()
     TrayMenuModel.shared.trayText = (activeMode?.takeIf { $0 != mainModeId }?.first.map { "(\($0.uppercased())) " } ?? "") +
         sortedMonitors
         .lazy
         .map {
             let hasFullscreenWindows = $0.visibleWorkspace.allLeafWindowsRecursive.contains { $0.isFullscreen }
             let visibleWorkspaceName = hasFullscreenWindows ? "[\($0.visibleWorkspace.name)]" : $0.visibleWorkspace.name
-            return ($0.visibleWorkspace == focus.workspace && sortedMonitors.count > 1 ? "*" : "") + visibleWorkspaceName
+            let prefix = ($0.visibleWorkspace == globalFocus.workspace && sortedMonitors.count > 1 ? "*" : "")
+            let suffix = $0.visibleWorkspace == globalFocus.workspace ? zoneIndicator : ""
+            return prefix + visibleWorkspaceName + suffix
         }
         .joined(separator: " │ ")
     TrayMenuModel.shared.workspaces = Workspace.all.map {
@@ -52,7 +70,7 @@ enum AxPermissionStatus: Equatable {
         return WorkspaceViewModel(
             name: $0.name,
             suffix: suffix,
-            isFocused: focus.workspace == $0,
+            isFocused: globalFocus.workspace == $0,
             isEffectivelyEmpty: $0.isEffectivelyEmpty,
             isVisible: $0.isVisible,
             hasFullscreenWindows: hasFullscreenWindows,
@@ -63,7 +81,7 @@ enum AxPermissionStatus: Equatable {
         return TrayItem(
             type: .workspace,
             name: $0.visibleWorkspace.name,
-            isActive: $0.visibleWorkspace == focus.workspace,
+            isActive: $0.visibleWorkspace == globalFocus.workspace,
             hasFullscreenWindows: hasFullscreenWindows,
         )
     }
@@ -72,6 +90,25 @@ enum AxPermissionStatus: Equatable {
     }
     if let mode {
         items.insert(mode, at: 0)
+    }
+    let zoneContainers = globalFocus.workspace.zoneContainers
+    if !zoneContainers.isEmpty {
+        let activeZoneName: String? = if let window = globalFocus.windowOrNil,
+                                         let container = window.parents.first(where: { ($0 as? TilingContainer)?.isZoneContainer == true }) as? TilingContainer
+        {
+            zoneContainers.first { $0.value === container }?.key
+        } else {
+            globalFocus.workspace.focusedZone
+        }
+        for def in globalFocus.workspace.activeZoneDefinitions {
+            guard zoneContainers[def.id] != nil else { continue }
+            items.append(TrayItem(
+                type: .zone,
+                name: def.id,
+                isActive: activeZoneName == def.id,
+                hasFullscreenWindows: false,
+            ))
+        }
     }
     TrayMenuModel.shared.trayItems = items
 }
@@ -88,6 +125,7 @@ struct WorkspaceViewModel: Hashable {
 enum TrayItemType: String, Hashable {
     case mode
     case workspace
+    case zone
 }
 
 private let validLetters = "A" ... "Z"
@@ -107,8 +145,8 @@ struct TrayItem: Hashable, Identifiable {
         let lowercasedName = name.lowercased()
         return switch type {
             case .mode: "\(lowercasedName).circle"
-            case .workspace where isActive: "\(lowercasedName).square.fill"
-            case .workspace: "\(lowercasedName).square"
+            case .workspace where isActive, .zone where isActive: "\(lowercasedName).square.fill"
+            case .workspace, .zone: "\(lowercasedName).square"
         }
     }
     var id: String {

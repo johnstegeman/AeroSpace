@@ -5,6 +5,7 @@ extension Workspace {
     @MainActor
     func layoutWorkspace() async throws { // todo revisit API
         if isEffectivelyEmpty { return }
+        ensureZoneContainers(for: workspaceMonitorInfo)
         let rect = workspaceMonitorInfo.visibleRectPaddedByOuterGaps
         // If monitors are aligned vertically and the monitor below has smaller width, then macOS may not allow the
         // window on the upper monitor to take full width. rect.height - 1 resolves this problem
@@ -57,6 +58,8 @@ extension TreeNode {
                         try await container.layoutTiles(point, width: width, height: height, virtual: virtual, context)
                     case .accordion:
                         try await container.layoutAccordion(point, width: width, height: height, virtual: virtual, context)
+                    case .stack:
+                        try await container.layoutStack(point, width: width, height: height, virtual: virtual, context)
                 }
             case .macosMinimizedWindowsContainer, .macosFullscreenWindowsContainer,
                  .macosPopupWindowsContainer, .macosHiddenAppsWindowsContainer:
@@ -80,22 +83,21 @@ extension Window {
     @MainActor
     fileprivate func layoutFloatingWindow(_ context: LayoutContext, _ windowRect: Rect?) {
         let workspace = context.workspace
+        refreshLastFloatingSize(from: windowRect)
         let currentMonitor = windowRect?.center.monitorApproximation
         if let currentMonitor, let windowRect, workspace != currentMonitor.visibleWorkspace {
-            let windowTopLeftCorner = windowRect.topLeftCorner
-            let xProportion = (windowTopLeftCorner.x - currentMonitor.visibleRect.topLeftX) / currentMonitor.visibleRect.width
-            let yProportion = (windowTopLeftCorner.y - currentMonitor.visibleRect.topLeftY) / currentMonitor.visibleRect.height
-
             let workspaceRect = workspace.workspaceMonitorInfo.visibleRect
-            var newX = workspaceRect.topLeftX + xProportion * workspaceRect.width
-            var newY = workspaceRect.topLeftY + yProportion * workspaceRect.height
+            let proportionalPosition = floatingWindowProportionalPosition(
+                of: windowRect.topLeftCorner,
+                in: currentMonitor.visibleRect,
+            )
+            let targetTopLeft = restoreFloatingWindowTopLeft(
+                proportionalPosition: proportionalPosition,
+                in: workspaceRect,
+                windowSize: windowRect.size,
+            )
 
-            let windowWidth = windowRect.width
-            let windowHeight = windowRect.height
-            newX = newX.coerce(in: workspaceRect.minX ... max(workspaceRect.minX, workspaceRect.maxX - windowWidth))
-            newY = newY.coerce(in: workspaceRect.minY ... max(workspaceRect.minY, workspaceRect.maxY - windowHeight))
-
-            setAxFrame(Point(x: newX, y: newY), nil)
+            setAxFrame(targetTopLeft, nil)
         }
         if isFullscreen {
             layoutFullscreen(context)
@@ -126,7 +128,9 @@ extension TilingContainer {
         let lastIndex = inhabitedChildren.indices.last
         for (i, child) in inhabitedChildren.enumerated() {
             child.setWeight(orientation, child.getWeight(orientation) + delta)
-            let rawGap = context.resolvedGaps.inner.get(orientation).toDouble()
+            let rawGap = (child as? TilingContainer)?.isZoneContainer == true
+                ? Double(config.zones.gap)
+                : context.resolvedGaps.inner.get(orientation).toDouble()
             // Gaps. Consider 4 cases:
             // 1. Multiple children. Layout first child
             // 2. Multiple children. Layout last child
@@ -183,6 +187,17 @@ extension TilingContainer {
                         context,
                     )
             }
+        }
+    }
+
+    @MainActor
+    fileprivate func layoutStack(_ point: CGPoint, width: CGFloat, height: CGFloat, virtual: Rect, _ context: LayoutContext) async throws {
+        let activeChild = mostRecentChild
+        for child in children where child !== activeChild {
+            try await child.layoutRecursive(point, width: width, height: height, virtual: virtual, context)
+        }
+        if let activeChild {
+            try await activeChild.layoutRecursive(point, width: width, height: height, virtual: virtual, context)
         }
     }
 }

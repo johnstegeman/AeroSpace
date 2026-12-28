@@ -22,8 +22,9 @@ struct MoveCommand: Command {
             case nil: return .fail
             case .tilingContainer(let parent):
                 guard let indexOfCurrent = currentWindow.ownIndex(in: .all) else { return .fail(io.err(bugPrompt())) }
-                if parent.orientation == direction.orientation,
-                   let siblingIndex = parent.inhabitedSiblingIndex(of: indexOfCurrent, in: direction)
+                let siblingIndex = indexOfCurrent + direction.containerFocusOffset(parent)
+                if parent.matchesDirection(direction),
+                   parent.children.indices.contains(siblingIndex)
                 {
                     switch parent.children[siblingIndex].tilingTreeNodeCasesOrDie().resolvedThroughMustBeFlattenedRecursive() {
                         case .tilingContainer(let topLevelSiblingTargetContainer):

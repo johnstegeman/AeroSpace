@@ -28,8 +28,8 @@ struct FocusCommand: Command {
         switch args.target {
             case .direction(let direction):
                 let window = target.windowOrNil
-                if let (parent, _, neighborIndex) = window?.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
-                    guard let windowToFocus = parent.children[neighborIndex]
+                if let (parent, ownIndex, _) = window?.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
+                    guard let windowToFocus = parent.children[ownIndex + direction.containerFocusOffset(parent)]
                         .findInhabitedLeafWindowRecursive(snappedTo: direction.opposite) else { return .fail(io.err(bugPrompt())) }
                     return .from(bool: windowToFocus.focusWindow())
                 } else {
@@ -154,7 +154,7 @@ struct FocusCommand: Command {
                         center.getProjection(tilingParent.orientation) >= targetCenter.getProjection(tilingParent.orientation)
                             ? target.ownIndex(in: .all).orDie() + 1
                             : target.ownIndex(in: .all).orDie()
-                    case .accordion:
+                    case .accordion, .stack:
                         center.getProjection(tilingParent.orientation) >= targetCenter.getProjection(tilingParent.orientation)
                             ? tilingParent.children.count
                             : 0
@@ -209,6 +209,9 @@ extension TreeNode {
             case .window(let window):
                 return window.lifeStatus.isInhabited ? window : nil
             case .tilingContainer(let container):
+                if container.layout == .stack {
+                    return container.mostRecentChild?.findInhabitedLeafWindowRecursive(snappedTo: direction)
+                }
                 if direction.orientation == container.orientation {
                     return (direction.isPositive ? container.inhabitedChildren.last : container.inhabitedChildren.first)?
                         .findInhabitedLeafWindowRecursive(snappedTo: direction)

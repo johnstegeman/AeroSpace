@@ -9,7 +9,7 @@ struct ListMonitorsCommand: Command {
         let focus = globalFocus
         var result = globalSortedMonitorInfos
         if let focused = args.focused {
-            result = result.filter { (monitor) in (monitor.visibleWorkspace == focus.workspace) == focused }
+            result = result.filter { (monitor) in (monitor.visibleWorkspace == globalFocus.workspace) == focused }
         }
         if let mouse = args.mouse {
             let mouseWorkspace = mouseLocation.monitorApproximation.visibleWorkspace

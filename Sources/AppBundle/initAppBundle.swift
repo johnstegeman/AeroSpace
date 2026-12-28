@@ -11,6 +11,15 @@ import Foundation
         await waitForAccessibilityPermission_nonCancellable()
         // The default is 6 seconds. Change it to 1 second
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
+        let telemetryMetadata = await Telemetry.shared.sessionMetadata()
+        telemetryLog("session.started", payload: telemetryMetadata
+            .merging(telemetrySessionPayload()) { _, new in new }
+            .merging([
+            "appVersion": .string(aeroSpaceAppVersion),
+            "gitHash": .string(gitHash),
+            "isDebug": .bool(isDebug),
+            "readOnly": .bool(serverArgs.isReadOnly),
+        ]) { _, new in new })
         if isDebug {
             await toggleReleaseServerIfDebug(.off)
         }
@@ -35,6 +44,7 @@ import Foundation
             assumeCancellable: false,
             layoutWorkspaces: false,
         )
+        await applyMatchingMonitorProfile()
         try await runLightSession(.startup, .forceRun) {
             if let persistedWorld {
                 try await persistedWorld.restore()

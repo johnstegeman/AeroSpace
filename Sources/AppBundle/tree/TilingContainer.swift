@@ -14,6 +14,7 @@ final class TilingContainer: TreeNode, NonLeafTreeNodeObject { // todo consider 
             _layout =  value
         }
     }
+    var isZoneContainer: Bool = false
 
     func copyFrom(_ other: TilingContainer) {
         self._orientation = other.orientation
@@ -71,6 +72,27 @@ extension TilingContainer {
 enum Layout: String, Codable {
     case tiles
     case accordion
+    case stack
+}
+
+extension TilingContainer {
+    @MainActor
+    func matchesDirection(_ direction: CardinalDirection) -> Bool {
+        if layout == .stack {
+            return direction.orientation == .v
+        }
+        return orientation == direction.orientation
+    }
+}
+
+extension CardinalDirection {
+    @MainActor
+    func containerFocusOffset(_ container: TilingContainer) -> Int {
+        if container.layout == .stack && orientation == .v {
+            return self == .up ? -1 : 1
+        }
+        return focusOffset
+    }
 }
 
 extension String {

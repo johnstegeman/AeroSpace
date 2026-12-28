@@ -9,7 +9,7 @@ struct SubscribeCmdArgsTest {
         let result = parseSubscribeCmdArgs(["focus-changed", "mode-changed"].slice)
         switch result {
             case .cmd(let args):
-                assertEquals(args.events, Set([.focusChanged, .modeChanged]))
+                assertEquals(args.events, Set([.focusChanged, .monitorChanged, .windowRouted, .zoneFocused, .zonePresetChanged, .zoneLayoutChanged, .zoneWindowCountChanged, .modeChanged]))
             case .help, .failure:
                 Issue.record("Expected success")
         }
@@ -33,7 +33,7 @@ struct SubscribeCmdArgsTest {
             case .failure(let err):
                 let expectedMsg = """
                     ERROR: Can't parse 'unknown-event'.
-                           Possible values: (focus-changed|focused-monitor-changed|focused-workspace-changed|mode-changed|window-detected|binding-triggered)
+                           Possible values: (focus-changed|monitor-changed|focused-monitor-changed|focused-workspace-changed|mode-changed|window-detected|window-routed|binding-triggered|zone-focused|zone-preset-changed|zone-layout-changed|zone-window-count-changed)
                     """
                 assertEquals(err, .init(expectedMsg, 2))
         }

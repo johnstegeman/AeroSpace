@@ -17,6 +17,7 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case focus
     case focusBackAndForth = "focus-back-and-forth"
     case focusMonitor = "focus-monitor"
+    case focusZone = "focus-zone"
     case fullscreen
     case joinWith = "join-with"
     case layout
@@ -24,6 +25,7 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case listExecEnvVars = "list-exec-env-vars"
     case listModes = "list-modes"
     case listMonitors = "list-monitors"
+    case listZones = "list-zones"
     case listWindows = "list-windows"
     case listWorkspaces = "list-workspaces"
     case macosNativeFullscreen = "macos-native-fullscreen"
@@ -33,8 +35,12 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case moveMouse = "move-mouse"
     case moveNodeToMonitor = "move-node-to-monitor"
     case moveNodeToWorkspace = "move-node-to-workspace"
+    case moveFloatingToZone = "move-floating-to-zone"
+    case moveNodeToZone = "move-node-to-zone"
     case moveWorkspaceToMonitor = "move-workspace-to-monitor"
     case quitServer = "quit-server"
+    case meetingMode = "meeting-mode"
+    case recordWindowDetected = "record-window-detected"
     case reloadConfig = "reload-config"
     case resize
     case runCallback = "run-callback"
@@ -48,9 +54,14 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
 
     case _true = "true"
 
+    case zone
     case volume
     case workspace
     case workspaceBackAndForth = "workspace-back-and-forth"
+    case workspaceSnapshot = "workspace-snapshot"
+    case zoneMemory = "zone-memory"
+    case zoneFocusMode = "zone-focus-mode"
+    case zonePreset = "zone-preset"
 }
 
 func initSubcommands() -> [String: any SubCommandParserProtocol] {
@@ -85,6 +96,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(FocusBackAndForthCmdArgs.init)
             case .focusMonitor:
                 result[kind.rawValue] = SubCommandParser(parseFocusMonitorCmdArgs)
+            case .focusZone:
+                result[kind.rawValue] = SubCommandParser(parseFocusZoneCmdArgs)
             case .fullscreen:
                 result[kind.rawValue] = SubCommandParser(parseFullscreenCmdArgs)
             case .joinWith:
@@ -99,6 +112,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(parseListModesCmdArgs)
             case .listMonitors:
                 result[kind.rawValue] = SubCommandParser(parseListMonitorsCmdArgs)
+            case .listZones:
+                result[kind.rawValue] = SubCommandParser(parseListZonesCmdArgs)
             case .listWindows:
                 result[kind.rawValue] = SubCommandParser(parseListWindowsCmdArgs)
             case .listWorkspaces:
@@ -119,12 +134,20 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(parseMoveNodeToMonitorCmdArgs)
             case .moveNodeToWorkspace:
                 result[kind.rawValue] = SubCommandParser(parseMoveNodeToWorkspaceCmdArgs)
+            case .moveFloatingToZone:
+                result[kind.rawValue] = SubCommandParser(parseMoveFloatingToZoneCmdArgs)
+            case .moveNodeToZone:
+                result[kind.rawValue] = SubCommandParser(parseMoveNodeToZoneCmdArgs)
             case .moveWorkspaceToMonitor:
                 result[kind.rawValue] = SubCommandParser(parseWorkspaceToMonitorCmdArgs)
                 // deprecated
                 result["move-workspace-to-display"] = SubCommandParser(MoveWorkspaceToMonitorCmdArgs.init)
             case .quitServer:
                 result[kind.rawValue] = SubCommandParser(QuitServerCmdArgs.init)
+            case .meetingMode:
+                result[kind.rawValue] = SubCommandParser(parseMeetingModeCmdArgs)
+            case .recordWindowDetected:
+                result[kind.rawValue] = SubCommandParser(RecordWindowDetectedCmdArgs.init)
             case .reloadConfig:
                 result[kind.rawValue] = SubCommandParser(ReloadConfigCmdArgs.init)
             case .resize:
@@ -147,12 +170,22 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(parseTriggerBindingCmdArgs)
             case ._true:
                 result[kind.rawValue] = SubCommandParser(TrueCmdArgs.init)
+            case .zone:
+                result[kind.rawValue] = SubCommandParser(parseZoneCmdArgs)
             case .volume:
                 result[kind.rawValue] = SubCommandParser(VolumeCmdArgs.init)
             case .workspace:
                 result[kind.rawValue] = SubCommandParser(parseWorkspaceCmdArgs)
             case .workspaceBackAndForth:
                 result[kind.rawValue] = SubCommandParser(WorkspaceBackAndForthCmdArgs.init)
+            case .workspaceSnapshot:
+                result[kind.rawValue] = SubCommandParser(parseWorkspaceSnapshotCmdArgs)
+            case .zoneMemory:
+                result[kind.rawValue] = SubCommandParser(parseZoneMemoryCmdArgs)
+            case .zoneFocusMode:
+                result[kind.rawValue] = SubCommandParser(parseZoneFocusModeCmdArgs)
+            case .zonePreset:
+                result[kind.rawValue] = SubCommandParser(parseZonePresetCmdArgs)
         }
     }
     return result

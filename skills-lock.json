@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "jujutsu": {
+      "source": "johnstegeman/ai-skills",
+      "sourceType": "github",
+      "skillPath": "skills/jujutsu/SKILL.md",
+      "computedHash": "c8bb7ed8c127a6579077d63ec171cbb5b2d123460480ffc04c3a49e5de208773"
+    }
+  }
+}

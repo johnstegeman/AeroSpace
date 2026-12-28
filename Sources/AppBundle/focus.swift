@@ -113,6 +113,7 @@ extension Workspace {
 // Used by focus-back-and-forth
 @MainActor private var _prevFocus: FrozenFocus? = nil
 @MainActor var prevFocus: LiveFocus? { _prevFocus?.live.takeIf { $0 != globalFocus } }
+@MainActor private var _lastBroadcastZoneFocus: (workspaceName: String, zoneName: String?)? = nil
 
 @MainActor private var onFocusChangedRecursionGuard = false
 // Should be called in refreshSession
@@ -121,7 +122,7 @@ extension Workspace {
         return
     }
     let focus = globalFocus
-    let frozenFocus = focus.frozen
+    let frozenFocus = globalFocus.frozen
     var hasFocusChanged = false
     var hasFocusedWorkspaceChanged = false
     var hasFocusedMonitorChanged = false
@@ -154,18 +155,33 @@ extension Workspace {
 
 @MainActor func onFocusedMonitorChanged(_ env: CmdEnv, _ io: CmdIo, _ focus: LiveFocus) async -> Int32ExitCode {
     broadcastEvent(.focusedMonitorChanged(
-        workspace: focus.workspace.name,
-        monitorId_oneBased: focus.workspace.workspaceMonitorInfo.monitorId_oneBased ?? 0,
+        workspace: globalFocus.workspace.name,
+        monitorId_oneBased: globalFocus.workspace.workspaceMonitorInfo.monitorId_oneBased ?? 0,
     ))
     return await config.onFocusedMonitorChanged.run(env.withFocus(focus), io)
 }
 
 @MainActor func onFocusChanged(_ env: CmdEnv, _ io: CmdIo, _ focus: LiveFocus) async -> Int32ExitCode {
+    let focusedZoneName: String? = globalFocus.windowOrNil.flatMap { window in
+        zoneName(for: window, in: globalFocus.workspace)
+    }
     broadcastEvent(.focusChanged(
-        windowId: focus.windowOrNil?.windowId,
-        workspace: focus.workspace.name,
+        windowId: globalFocus.windowOrNil?.windowId,
+        workspace: globalFocus.workspace.name,
+        appName: globalFocus.windowOrNil?.app.name,
+        zoneName: focusedZoneName,
     ))
+    broadcastZoneFocusedIfNeeded(workspace: globalFocus.workspace, zoneName: focusedZoneName)
     return await config.onFocusChanged.run(env.withFocus(focus), io)
+}
+
+@MainActor
+func broadcastZoneFocusedIfNeeded(workspace: Workspace, zoneName: String?) {
+    let next = (workspace.name, zoneName)
+    guard _lastBroadcastZoneFocus?.workspaceName != next.0 || _lastBroadcastZoneFocus?.zoneName != next.1 else { return }
+    _lastBroadcastZoneFocus = next
+    guard let zoneName else { return }
+    broadcastEvent(.zoneFocused(workspace: workspace.name, zoneName: zoneName))
 }
 
 @MainActor private func onWorkspaceChanged(_ oldWorkspace: String, _ newWorkspace: String, _ focus: LiveFocus) {
@@ -180,7 +196,7 @@ extension Workspace {
         var environment = config.execConfig.envVariables
         environment[AEROSPACE_FOCUSED_WORKSPACE] = newWorkspace
         environment[AEROSPACE_PREV_WORKSPACE] = oldWorkspace
-        switch focus.asLeaf {
+        switch globalFocus.asLeaf {
             case .emptyWorkspace(let w):
                 environment[AEROSPACE_WORKSPACE] = w.name
                 environment[AEROSPACE_WINDOW_ID] = nil

@@ -1,0 +1,9 @@
+== record-window-detected
+
+// tag::synopsis[]
+aerospace record-window-detected [-h|--help] [--window-id <window-id>] [--dry-run]
+// end::synopsis[]
+
+Prints an `on-window-detected` config rule that matches the focused (or given) window.
+
+.Type: `record-window-detected` footnoteref:[drive-by,The command doesn't require a running server]

@@ -80,6 +80,33 @@ gaps.outer.bottom =     0
 gaps.outer.top =        0
 gaps.outer.right =      0
 
+# Apps that should float by default.
+# Matching apps are floated by the runtime placement pipeline before generic on-window-detected callbacks run.
+# Uncomment and customize as needed.
+#[floating]
+#    app-ids = ['com.apple.finder', 'com.raycast.macos']
+
+# Declarative app-to-zone defaults. These win over remembered zone history, but only when the
+# target zone exists in the active layout.
+#[zones.app-routing]
+#    'com.tinyspeck.slackmacgap' = 'right'
+#    'com.googlecode.iterm2' = 'left'
+
+# Example zone insertion policies.
+# Unspecified zones default to 'after-focused'.
+# [zones.behavior.left]
+#     new-window = 'append'
+#
+# [zones.behavior.right]
+#     new-window = 'append-hidden'
+
+# Automatically switch zone layouts or restore snapshots for known monitor setups.
+# [[monitor-profiles]]
+#     name = 'single-monitor'
+#     match.monitor-count = 1
+#     apply-zone-layout = 'disabled'
+#     restore-workspace-snapshot = 'laptop'
+
 # 'main' binding mode declaration
 # See: https://nikitabobko.github.io/AeroSpace/guide#binding-modes
 # 'main' binding mode must be always presented

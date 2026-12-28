@@ -94,8 +94,10 @@ private let testMonitorInfo = MonitorInfoImpl(
     isMain: true,
 )
 
+nonisolated(unsafe) var testMonitorInfosOverride: [MonitorInfo]? = nil
+
 var mainMonitorInfo: MonitorInfo {
-    if isUnitTest { return testMonitorInfo }
+    if isUnitTest { return unsafe testMonitorInfosOverride?.first ?? testMonitorInfo }
     let screens = NSScreen.screens
     // Fallback: If main screen can't be found (e.g., during display reconfiguration),
     // return screens.first or testMonitor to avoid crash
@@ -106,7 +108,7 @@ var mainMonitorInfo: MonitorInfo {
 
 var globalUnsortedMonitorInfos: [MonitorInfo] {
     isUnitTest
-        ? [testMonitorInfo]
+        ? unsafe (testMonitorInfosOverride ?? [testMonitorInfo])
         : NSScreen.screens.enumerated().map { $0.element.toMonitorInfo(monitorAppKitNsScreenScreensId: $0.offset + 1) }
 }
 

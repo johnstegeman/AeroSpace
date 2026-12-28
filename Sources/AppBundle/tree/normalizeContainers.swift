@@ -19,7 +19,7 @@ extension TilingContainer {
     ///       Is it O(n^2) complexity?
     @MainActor fileprivate func unbindEmptyAndFlattenContainersRecursive() {
         if isRootContainer { // Special logic for root node to keep it always bound
-            if let child = children.singleOrNil() as? TilingContainer, config.enableNormalizationFlattenContainers {
+            if let child = children.singleOrNil() as? TilingContainer, config.enableNormalizationFlattenContainers, !child.isZoneContainer {
                 child.unbindFromParent()
                 for grandChild in child.children {
                     let data = grandChild.unbindFromParent()
@@ -31,7 +31,7 @@ extension TilingContainer {
                 (child as? TilingContainer)?.unbindEmptyAndFlattenContainersRecursive()
             }
             self.lifeStatus = .alive
-        } else if let child = children.singleOrNil(), config.enableNormalizationFlattenContainers {
+        } else if let child = children.singleOrNil(), config.enableNormalizationFlattenContainers, !isZoneContainer {
             child.unbindFromParent()
             let mru = parent?.mostRecentChild
             let previousBinding = unbindFromParent() // Kill the current node
@@ -48,7 +48,7 @@ extension TilingContainer {
                 (child as? TilingContainer)?.unbindEmptyAndFlattenContainersRecursive()
                 inhabitedChildrenCount += child.tilingTreeNodeCasesOrDie().isInhabited ? 1 : 0
             }
-            if children.isEmpty {
+            if children.isEmpty && !isZoneContainer {
                 unbindFromParent()
             }
             if inhabitedChildrenCount == 1 && config.enableNormalizationFlattenContainers {

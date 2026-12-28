@@ -1,14 +1,27 @@
 import Common
 
+enum CommandSource: String, Sendable {
+    case cli
+    case hotkey
+    case onWindowDetected = "on-window-detected"
+    case onFocusChanged = "on-focus-changed"
+    case onFocusedMonitorChanged = "on-focused-monitor-changed"
+    case onModeChanged = "on-mode-changed"
+    case onMonitorChanged = "on-monitor-changed"
+    case afterStartupCommand = "after-startup-command"
+    case trayMenu = "tray-menu"
+}
+
 struct CmdEnv: Sendable {
     var windowId: OpaqueWindowId? = nil
     var workspaceName: String? = nil
     var quitServerRequestRef: QuitServerRequest? = nil
+    var commandSource: CommandSource? = nil
 
     static let defaultEnv: CmdEnv = .init()
 
     consuming func withFocus(_ focus: LiveFocus) -> Self {
-        return switch focus.asLeaf {
+        return switch globalFocus.asLeaf {
             case .window(let wd): withWindowId(wd.windowId)
             case .emptyWorkspace(let ws): withWorkspaceName(ws.name)
         }

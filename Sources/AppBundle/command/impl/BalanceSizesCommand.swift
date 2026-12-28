@@ -17,12 +17,12 @@ struct BalanceSizesCommand: Command {
     let inhabitedChildren = parent.inhabitedChildren
     let equalWeight: CGFloat? = switch parent.layout {
         case .tiles: CGFloat(inhabitedChildren.sumOfDouble { $0.getWeight(parent.orientation) }).div(inhabitedChildren.count)
-        case .accordion: nil
+        case .accordion, .stack: nil
     }
     for child in inhabitedChildren {
         switch parent.layout {
             case .tiles: child.setWeight(parent.orientation, equalWeight ?? 1)
-            case .accordion: break // Do nothing
+            case .accordion, .stack: break // Do nothing
         }
         if let child = child as? TilingContainer {
             balance(child)

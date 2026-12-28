@@ -10,7 +10,7 @@ struct ListWindowsCommand: Command {
         var windows: [Window] = []
 
         if args.filteringFlags.focused {
-            switch focus.windowOrNil {
+            switch globalFocus.windowOrNil {
                 case let window?: windows = [window]
                 case nil: return .fail(io.err(noWindowIsFocused))
             }
@@ -20,7 +20,7 @@ struct ListWindowsCommand: Command {
                 : args.filteringFlags.workspaces
                     .flatMap { filter in
                         switch filter {
-                            case .focused: [focus.workspace]
+                            case .focused: [globalFocus.workspace]
                             case .visible: Workspace.all.filter(\.isVisible)
                             case .name(let name): [Workspace.getOrCreate(byName: name.raw)]
                         }

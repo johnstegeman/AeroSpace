@@ -156,6 +156,12 @@ private let configParser: [String: any ParserProtocol<Config>] = [
 
     "gaps": Parser(\.gaps, parseGaps),
     "focus-follows-mouse": Parser(\.focusFollowsMouse, parseFocusFollowsMouse),
+    "zones": Parser(\.zones, parseZonesConfig),
+    "zone-presets": Parser(\.zonePresets, parseZonePresetsArray),
+    "meeting": Parser(\.meeting, parseMeetingConfig),
+    "monitor-profiles": Parser(\.monitorProfiles, parseMonitorProfilesArray),
+    "on-monitor-changed": Parser(\.onMonitorChanged, parseOnMonitorChangedArray),
+    "floating": Parser(\.floating, parseFloatingConfig),
     "workspace-to-monitor-force-assignment": Parser(\.workspaceToMonitorForceAssignment, parseWorkspaceToMonitorAssignment),
     "on-window-detected": Parser(\.onWindowDetected, parseOnWindowDetectedArray),
 
@@ -510,4 +516,386 @@ func expectedActualTypeDiagnostic(expected: TomlType, actual: TomlType, _ backtr
 
 func expectedActualTypeDiagnostic(expected: [TomlType], actual: TomlType, _ backtrace: ConfigBacktrace) -> ConfigParseDiagnostic {
     .init(backtrace, expectedActualTypeError(expected: expected, actual: actual))
+}
+
+// MARK: - Zones, meeting, monitor profiles, on-monitor-changed (fork additions)
+
+private let zonesConfigParser: [String: any ParserProtocol<ZonesConfig>] = [
+    "gap": Parser(\.gap, parseInt),
+    "focus-mode-collapsed-width": Parser(\.focusModeCollapsedWidth, parseInt),
+    "behavior": Parser(\.behavior, parseZoneBehaviorOverrides),
+    "app-routing": Parser(\.appRouting, parseZoneAppRouting),
+    "zone": Parser(\.zones, skipParsing([ZoneDefinition]())),
+    "widths": Parser(\.zones, skipParsing([ZoneDefinition]())),
+    "layouts": Parser(\.zones, skipParsing([ZoneDefinition]())),
+]
+
+private let floatingConfigParser: [String: any ParserProtocol<FloatingConfig>] = [
+    "app-ids": Parser(\.appIds, parseArrayOfStrings),
+]
+
+private let meetingConfigParser: [String: any ParserProtocol<MeetingConfig>] = [
+    "preset": Parser(\.preset, parseOptionalNonEmptyString),
+    "workspace": Parser(\.workspace, parseOptionalNonEmptyString),
+    "app-ids": Parser(\.appIds, parseArrayOfStrings),
+    "support-app-ids": Parser(\.supportAppIds, parseArrayOfStrings),
+    "meeting-zone": Parser(\.meetingZone, parseNonEmptyString),
+    "support-zone": Parser(\.supportZone, parseNonEmptyString),
+]
+
+func parseFloatingConfig(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> FloatingConfig {
+    parseNonEmptyTable(raw, FloatingConfig(), floatingConfigParser, backtrace, &c)
+}
+
+func parseMeetingConfig(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> MeetingConfig {
+    parseNonEmptyTable(raw, MeetingConfig(), meetingConfigParser, backtrace, &c)
+}
+
+private func parseOnMonitorChangedArray(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [MonitorChangedCallback] {
+    guard let arr = raw.asArrayOrNil else {
+        c.errors.append(expectedActualTypeDiagnostic(expected: .array, actual: raw.tomlType, backtrace))
+        return []
+    }
+    return arr.enumerated().compactMap { (index, elem) in
+        parseOnMonitorChangedCallback(elem, backtrace + .index(index), &c)
+    }
+}
+
+private func parseOnMonitorChangedCallback(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> MonitorChangedCallback? {
+    guard let dict = raw.asDictOrNil else {
+        c.errors.append(expectedActualTypeDiagnostic(expected: .table, actual: raw.tomlType, backtrace))
+        return nil
+    }
+    var callback = MonitorChangedCallback()
+    let errorsCountBefore = c.errors.count
+
+    if let runJson = dict["run"] {
+        if let cmds = parseCommandsValue(runJson, backtrace + .key("run"), &c) {
+            callback.rawRun = cmds
+        }
+    } else {
+        c.errors.append(.init(backtrace, "'run' is mandatory in [[on-monitor-changed]]"))
+    }
+
+    if let ifJson = dict["if"], let ifDict = ifJson.asDictOrNil {
+        let ifBt = backtrace + .key("if")
+        if let ratioJson = ifDict["any-monitor-min-aspect-ratio"] {
+            if let ratio = ratioJson.asDoubleOrNil {
+                callback.matcher.anyMonitorMinAspectRatio = ratio
+            } else {
+                c.errors.append(expectedActualTypeDiagnostic(
+                    expected: .float,
+                    actual: ratioJson.tomlType,
+                    ifBt + .key("any-monitor-min-aspect-ratio")
+                ))
+            }
+        }
+    }
+
+    return c.errors.count == errorsCountBefore ? callback : nil
+}
+
+private func parseCommandsValue(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [any Command]? {
+    if let str = raw.asStringOrNil {
+        return parseCommand(str, allowExecAndForget: true, allowEval: false).toResult().toParsedConfig(backtrace).getOrNil(appendErrorTo: &c.errors)
+    }
+    if let arr = raw.asArrayOrNil {
+        var cmds: [any Command] = []
+        for (index, elem) in arr.enumerated() {
+            let bt = backtrace + .index(index)
+            if let str = elem.asStringOrNil {
+                if let cmd = parseCommand(str, allowExecAndForget: true, allowEval: false).toResult().toParsedConfig(bt).getOrNil(appendErrorTo: &c.errors) {
+                    cmds.append(cmd)
+                }
+            } else {
+                c.errors.append(expectedActualTypeDiagnostic(expected: .string, actual: elem.tomlType, bt))
+            }
+        }
+        return cmds
+    }
+    c.errors.append(expectedActualTypeDiagnostic(expected: [.string, .array], actual: raw.tomlType, backtrace))
+    return nil
+}
+
+func parseZonesConfig(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> ZonesConfig {
+    var result = parseNonEmptyTable(raw, ZonesConfig(), zonesConfigParser, backtrace, &c)
+    let dict = raw.asDictOrNil ?? [:]
+
+    if let rawZone = dict["zone"] {
+        if let zones = parseZoneDefinitions(rawZone, backtrace + .key("zone"), &c) {
+            result.zones = zones
+        }
+    } else if dict["widths"] != nil || dict["layouts"] != nil {
+        if let zones = parseLegacyZoneArrays(dict, backtrace, &c) {
+            result.zones = zones
+        }
+    }
+    return result
+}
+
+private func parseZoneDefinitions(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [ZoneDefinition]? {
+    guard let arr = raw.asArrayOrNil else {
+        c.errors.append(expectedActualTypeDiagnostic(expected: .array, actual: raw.tomlType, backtrace))
+        return nil
+    }
+    guard !arr.isEmpty else {
+        c.errors.append(.init(backtrace, "zones.zone must have at least 1 entry"))
+        return nil
+    }
+    var defs: [ZoneDefinition] = []
+    for (index, elem) in arr.enumerated() {
+        let bt = backtrace + .index(index)
+        guard let dict = elem.asDictOrNil else {
+            c.errors.append(expectedActualTypeDiagnostic(expected: .table, actual: elem.tomlType, bt))
+            return nil
+        }
+        guard let rawId = dict["id"], let id = rawId.asStringOrNil, !id.isEmpty else {
+            c.errors.append(.init(bt, "zone entry must have a non-empty 'id' string"))
+            return nil
+        }
+        guard let rawWidth = dict["width"] else {
+            c.errors.append(.init(bt, "zone entry '\(id)' must have a 'width' field"))
+            return nil
+        }
+        guard case .success(let width) = parseDouble(rawWidth, bt + .key("width")), width > 0 else {
+            c.errors.append(.init(bt + .key("width"), "zone '\(id)' width must be a positive number"))
+            return nil
+        }
+        let layout: Layout
+        if let rawLayout = dict["layout"] {
+            switch parseLayout(rawLayout, bt + .key("layout")) {
+                case .success(let parsed): layout = parsed
+                case .failure(let err): c.errors.append(err); return nil
+            }
+        } else {
+            layout = .tiles
+        }
+        defs.append(ZoneDefinition(id: id, width: width, layout: layout))
+    }
+    let total = defs.reduce(0.0) { $0 + $1.width }
+    guard abs(total - 1.0) < 0.01 else {
+        c.errors.append(.init(backtrace, "zone widths must sum to 1.0 (got \(total))"))
+        return nil
+    }
+    let ids = defs.map(\.id)
+    if Set(ids).count != ids.count {
+        c.errors.append(.init(backtrace, "zone IDs must be unique"))
+        return nil
+    }
+    return defs
+}
+
+private func parseLegacyZoneArrays(_ dict: OrderedJson.JsonDict, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [ZoneDefinition]? {
+    let widths: [Double]
+    if let rawWidths = dict["widths"] {
+        switch parseZoneWidths(rawWidths, backtrace + .key("widths")) {
+            case .success(let parsed): widths = parsed
+            case .failure(let err): c.errors.append(err); return nil
+        }
+    } else {
+        widths = [1.0 / 3, 1.0 / 3, 1.0 / 3]
+    }
+
+    let layouts: [Layout]
+    if let rawLayouts = dict["layouts"] {
+        switch parseZoneLayouts(rawLayouts, backtrace + .key("layouts"), widths.count) {
+            case .success(let parsed): layouts = parsed
+            case .failure(let err): c.errors.append(err); return nil
+        }
+    } else {
+        layouts = Array(repeating: .tiles, count: widths.count)
+    }
+
+    let defaultIds = widths.count == 3 ? ["left", "center", "right"] : (1 ... widths.count).map { "zone\($0)" }
+    return zip(zip(defaultIds, widths), layouts).map { ZoneDefinition(id: $0.0, width: $0.1, layout: $1) }
+}
+
+private func parseZoneBehaviorOverrides(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [String: ZoneBehavior] {
+    guard let rawTable = raw.asDictOrNil else {
+        c.errors.append(expectedActualTypeDiagnostic(expected: .table, actual: raw.tomlType, backtrace))
+        return [:]
+    }
+    var result: [String: ZoneBehavior] = [:]
+    for (zoneName, rawBehavior) in rawTable {
+        let bt = backtrace + .key(zoneName)
+        result[zoneName] = parseNonEmptyTable(rawBehavior, ZoneBehavior(), zoneBehaviorParser, bt, &c)
+    }
+    return result
+}
+
+private func parseZoneAppRouting(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [String: String] {
+    guard let rawTable = raw.asDictOrNil else {
+        c.errors.append(expectedActualTypeDiagnostic(expected: .table, actual: raw.tomlType, backtrace))
+        return [:]
+    }
+    var result: [String: String] = [:]
+    for (appId, rawZoneName) in rawTable {
+        let bt = backtrace + .key(appId)
+        switch parseString(rawZoneName, bt) {
+            case .success(let zoneName):
+                result[appId] = zoneName
+            case .failure(let error):
+                c.errors.append(error)
+        }
+    }
+    return result
+}
+
+private let zoneBehaviorParser: [String: any ParserProtocol<ZoneBehavior>] = [
+    "new-window": Parser(\.newWindow, parseZoneNewWindowPolicy),
+]
+
+private func parseZoneNewWindowPolicy(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<ZoneNewWindowPolicy> {
+    parseString(raw, backtrace).flatMap {
+        ZoneNewWindowPolicy(rawValue: $0)
+            .toResult(.init(backtrace, "Can't parse zones.behavior.new-window '\($0)'. Expected 'append', 'after-focused', or 'append-hidden'"))
+    }
+}
+
+private func parseNonEmptyString(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<String> {
+    parseString(raw, backtrace)
+        .filter(.init(backtrace, "Must not be empty")) { !$0.isEmpty }
+}
+
+private func parseOptionalNonEmptyString(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<String?> {
+    parseNonEmptyString(raw, backtrace).map(Optional.some)
+}
+
+private func parseDouble(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<Double> {
+    raw.asDoubleOrNil.toResult(expectedActualTypeDiagnostic(expected: .float, actual: raw.tomlType, backtrace))
+}
+
+private func parseZoneWidths(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<[Double]> {
+    parseTomlArray(raw, backtrace)
+        .flatMap { arr -> ResOrConfigParseDiagnostic<[Double]> in
+            guard !arr.isEmpty else {
+                return .failure(.init(backtrace, "zones.widths must not be empty"))
+            }
+            return arr.enumerated().mapAllOrFailure { (index, elem) in
+                parseDouble(elem, backtrace + .index(index))
+            }
+        }
+        .flatMap { widths in
+            guard abs(widths.reduce(0, +) - 1.0) < 0.01, widths.allSatisfy({ $0 > 0 }) else {
+                return .failure(.init(backtrace, "zones.widths must be positive values summing to 1.0"))
+            }
+            return .success(widths)
+        }
+}
+
+private func parseZoneLayouts(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ expectedCount: Int) -> ResOrConfigParseDiagnostic<[Layout]> {
+    parseTomlArray(raw, backtrace)
+        .flatMap { arr -> ResOrConfigParseDiagnostic<[Layout]> in
+            guard arr.count == expectedCount else {
+                return .failure(.init(backtrace, "zones.layouts must have \(expectedCount) elements to match zones.widths, got \(arr.count)"))
+            }
+            return arr.enumerated().mapAllOrFailure { (index, elem) in
+                parseLayout(elem, backtrace + .index(index))
+            }
+        }
+}
+
+private func parseZonePresetsArray(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [String: ZonePreset] {
+    guard let arr = raw.asArrayOrNil else {
+        c.errors.append(expectedActualTypeDiagnostic(expected: .array, actual: raw.tomlType, backtrace))
+        return [:]
+    }
+    var result: [String: ZonePreset] = [:]
+    for (index, elem) in arr.enumerated() {
+        let bt = backtrace + .index(index)
+        guard let dict = elem.asDictOrNil else {
+            c.errors.append(expectedActualTypeDiagnostic(expected: .table, actual: elem.tomlType, bt))
+            continue
+        }
+        guard let nameJson = dict["name"], let name = nameJson.asStringOrNil else {
+            c.errors.append(.init(bt, "zone-preset must have a 'name' string field"))
+            continue
+        }
+        var preset = ZonePreset(zones: [])
+        if let rawZone = dict["zone"] {
+            if let zones = parseZoneDefinitions(rawZone, bt + .key("zone"), &c) {
+                preset.zones = zones
+            }
+        } else if dict["widths"] != nil || dict["layouts"] != nil {
+            if let zones = parseLegacyZoneArrays(dict, bt, &c) {
+                preset.zones = zones
+            }
+        } else {
+            c.errors.append(.init(bt, "zone-preset '\(name)' must have at least one [[zone-presets.zone]] entry"))
+            continue
+        }
+        if !preset.zones.isEmpty {
+            result[name] = preset
+        }
+    }
+    return result
+}
+
+private func parseMonitorProfilesArray(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> [MonitorProfileRule] {
+    guard let array = raw.asArrayOrNil else {
+        c.errors.append(expectedActualTypeDiagnostic(expected: .array, actual: raw.tomlType, backtrace))
+        return []
+    }
+    return array.enumerated().compactMap { index, element in
+        parseMonitorProfileRule(element, backtrace + .index(index), &c)
+    }
+}
+
+private func parseMonitorProfileRule(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> MonitorProfileRule? {
+    guard let dict = raw.asDictOrNil else {
+        c.errors.append(expectedActualTypeDiagnostic(expected: .table, actual: raw.tomlType, backtrace))
+        return nil
+    }
+    let errorsBefore = c.errors.count
+    var rule = MonitorProfileRule()
+
+    if let nameJson = dict["name"] {
+        if let name = nameJson.asStringOrNil, !name.isEmpty {
+            rule.name = name
+        } else {
+            c.errors.append(expectedActualTypeDiagnostic(expected: .string, actual: nameJson.tomlType, backtrace + .key("name")))
+        }
+    } else {
+        c.errors.append(.init(backtrace, "'name' is required in [[monitor-profiles]]"))
+    }
+
+    if let matchJson = dict["match"] {
+        if let matchDict = matchJson.asDictOrNil {
+            let matchBacktrace = backtrace + .key("match")
+            if let ratioJson = matchDict["min-aspect-ratio"] {
+                if let ratio = ratioJson.asDoubleOrNil, ratio > 0 {
+                    rule.matcher.minAspectRatio = ratio
+                } else {
+                    c.errors.append(expectedActualTypeDiagnostic(expected: .float, actual: ratioJson.tomlType, matchBacktrace + .key("min-aspect-ratio")))
+                }
+            }
+            if let countJson = matchDict["monitor-count"] {
+                if let count = countJson.asIntOrNil, count > 0 {
+                    rule.matcher.monitorCount = count
+                } else {
+                    c.errors.append(expectedActualTypeDiagnostic(expected: .int, actual: countJson.tomlType, matchBacktrace + .key("monitor-count")))
+                }
+            }
+        } else {
+            c.errors.append(expectedActualTypeDiagnostic(expected: .table, actual: matchJson.tomlType, backtrace + .key("match")))
+        }
+    }
+
+    if let layoutJson = dict["apply-zone-layout"] {
+        if let layout = layoutJson.asStringOrNil, !layout.isEmpty {
+            rule.applyZoneLayout = layout
+        } else {
+            c.errors.append(expectedActualTypeDiagnostic(expected: .string, actual: layoutJson.tomlType, backtrace + .key("apply-zone-layout")))
+        }
+    }
+
+    if let snapshotJson = dict["restore-workspace-snapshot"] {
+        if let snapshot = snapshotJson.asStringOrNil, !snapshot.isEmpty {
+            rule.restoreWorkspaceSnapshot = snapshot
+        } else {
+            c.errors.append(expectedActualTypeDiagnostic(expected: .string, actual: snapshotJson.tomlType, backtrace + .key("restore-workspace-snapshot")))
+        }
+    }
+
+    return c.errors.count == errorsBefore ? rule : nil
 }

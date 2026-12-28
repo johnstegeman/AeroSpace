@@ -9,6 +9,8 @@ open class Window: TreeNode, Hashable {
     var noOuterGapsInFullscreen: Bool = false
     var layoutReason: LayoutReason = .standard
     var lifeStatus: WindowLifeStatus = .alive
+    var lastPlacementRecord: WindowPlacementRecord? = nil
+    var lastMacosMinimizedWorkspaceName: String? = nil
 
     @MainActor
     init(id: OpaqueWindowId, _ app: any AbstractApp, lastFloatingSize: CGSize?, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat, index: Int) {
@@ -60,6 +62,11 @@ enum MacosWindowNativeState: Sendable {
     case nativeFullscreen
 }
 
+struct WindowPlacementRecord: Equatable {
+    let source: WindowTilingPlacementSource
+    let zoneName: String?
+}
+
 enum LayoutReason: Equatable {
     case standard
     /// Reason for the cur temp layout is macOS native fullscreen, minimize, or hide
@@ -83,6 +90,23 @@ extension Window {
     @MainActor
     func bindAsFloatingWindow(to workspace: Workspace) -> BindingData? {
         bind(to: workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+    }
+
+    @MainActor
+    func rememberWorkspaceBeforeMacosMinimize() {
+        if let workspaceName = nodeWorkspace?.name {
+            lastMacosMinimizedWorkspaceName = workspaceName
+        }
+    }
+
+    @MainActor
+    func macosMinimizeRestoreWorkspace(fallback defaultWorkspace: Workspace) -> Workspace {
+        lastMacosMinimizedWorkspaceName.map(Workspace.getOrCreate(byName:)) ?? defaultWorkspace
+    }
+
+    @MainActor
+    func clearRememberedMacosMinimizedWorkspace() {
+        lastMacosMinimizedWorkspaceName = nil
     }
 
     func asMacWindow() -> MacWindow { self as! MacWindow }

@@ -25,25 +25,35 @@ final class MacWindow: Window {
     static func getOrRegister(windowId: OpaqueWindowId, macApp: MacApp) async throws -> MacWindow? {
         if let existing = allWindowsMap[windowId] { return existing }
         let rect = try await macApp.getAxRect(windowId, .cancellable)
-        let data = try await unbindAndGetBindingDataForNewWindow(
+        let resolutionResult = try await unbindAndGetBindingDataForNewWindow(
             windowId,
             macApp,
             isStartup
                 ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
                 : globalFocus.workspace,
             window: nil,
+            startupRect: isStartup ? rect : nil,
             .cancellable,
         )
-        guard let data = data.valueOrNilIfTimeout else { return nil }
+        guard let resolution = resolutionResult.valueOrNilIfTimeout else { return nil }
+        let data = resolution.bindingData
 
         // atomic synchronous section
         if let existing = allWindowsMap[windowId] { return existing }
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
+        data.preferredMostRecentChildAfterBind?.markAsMostRecentChild()
         allWindowsMap[windowId] = window
+        if let decision = resolution.placementDecision {
+            recordPlacement(decision, for: window)
+        }
+        applyRuntimePlacementDefaults(window)
 
         try await debugWindowsIfRecording(window, .cancellable)
         if try await !restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window) {
             await runOnWindowDetected(ifConventional: window)
+        }
+        if let decision = resolution.placementDecision {
+            broadcastWindowRouted(decision, for: window)
         }
         return window
     }
@@ -95,7 +105,7 @@ final class MacWindow: Window {
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace
         let focus = globalFocus
-        if let deadWindowWorkspace, deadWindowWorkspace == focus.workspace ||
+        if let deadWindowWorkspace, deadWindowWorkspace == globalFocus.workspace ||
             deadWindowWorkspace == prevFocusedWorkspace && prevFocusedWorkspaceDate.distance(to: .now) < 1
         {
             switch parent.cases {
@@ -103,7 +113,7 @@ final class MacWindow: Window {
                     let deadWindowFocus = deadWindowWorkspace.toLiveFocus()
                     _ = setFocus(to: deadWindowFocus)
                     // Guard against "Apple Reminders popup" bug: https://github.com/nikitabobko/AeroSpace/issues/201
-                    if focus.windowOrNil?.app.pid != app.pid {
+                    if globalFocus.windowOrNil?.app.pid != app.pid {
                         // Force focus to fix macOS annoyance with focused apps without windows.
                         //   https://github.com/nikitabobko/AeroSpace/issues/65
                         deadWindowFocus.windowOrNil?.nativeFocus()
@@ -145,11 +155,11 @@ final class MacWindow: Window {
             noAwait {
                 // Check for isHiddenInCorner for the second time because of the suspension point above
                 if isHiddenInCorner { return }
+                refreshLastFloatingSize(from: windowRect)
                 let topLeftCorner = windowRect.topLeftCorner
                 let monitorRect = windowRect.center.monitorApproximation.rect // Similar to layoutFloatingWindow. Non idempotent
-                let absolutePoint = topLeftCorner - monitorRect.topLeftCorner
                 prevUnhiddenProportionalPositionInsideWorkspaceRect =
-                    Point(x: absolutePoint.x / monitorRect.width, y: absolutePoint.y / monitorRect.height)
+                    floatingWindowProportionalPosition(of: windowRect.topLeftCorner, in: monitorRect)
                 if isFloating {
                     lastFloatingSize = windowRect.size
                 }
@@ -183,16 +193,13 @@ final class MacWindow: Window {
             // Tiling windows should be unhidden with layoutRecursive anyway
             case .floatingWindow:
                 let workspaceRect = nodeWorkspace.workspaceMonitorInfo.rect
-                var newX = workspaceRect.topLeftX + workspaceRect.width * prevUnhiddenProportionalPositionInsideWorkspaceRect.x
-                var newY = workspaceRect.topLeftY + workspaceRect.height * prevUnhiddenProportionalPositionInsideWorkspaceRect.y
-                // todo we probably should replace lastFloatingSize with proper floating window sizing
-                // https://github.com/nikitabobko/AeroSpace/issues/1519
-                let windowWidth = lastFloatingSize?.width ?? 0
-                let windowHeight = lastFloatingSize?.height ?? 0
-                newX = newX.coerce(in: workspaceRect.minX ... max(workspaceRect.minX, workspaceRect.maxX - windowWidth))
-                newY = newY.coerce(in: workspaceRect.minY ... max(workspaceRect.minY, workspaceRect.maxY - windowHeight))
+                let targetTopLeft = restoreFloatingWindowTopLeft(
+                    proportionalPosition: prevUnhiddenProportionalPositionInsideWorkspaceRect,
+                    in: workspaceRect,
+                    windowSize: lastFloatingSize,
+                )
 
-                setAxFrame(Point(x: newX, y: newY), nil)
+                setAxFrame(targetTopLeft, nil)
             case .macosNativeFullscreenWindow, .macosNativeHiddenAppWindow, .macosNativeMinimizedWindow,
                  .macosPopupWindow, .tiling, .rootTilingContainer, .shimContainerRelation: break
         }
@@ -220,41 +227,53 @@ final class MacWindow: Window {
 extension Window {
     @MainActor
     func relayoutWindow(on workspace: Workspace, _ cm: CancellationMode, forceTile: Bool = false) async throws -> ResOrTimeout<Void> {
-        let data: ResOrTimeout<BindingData> = forceTile
+        let resolutionResult: ResOrTimeout<WindowBindingResolution> = forceTile
             ? .res(unbindAndGetBindingDataForNewTilingWindow(workspace, window: self))
             : try await unbindAndGetBindingDataForNewWindow(self.asMacWindow().windowId, self.asMacWindow().macApp, workspace, window: self, cm)
-        guard let data = data.valueOrNilIfTimeout else { return .timeout }
+        guard let resolution = resolutionResult.valueOrNilIfTimeout else { return .timeout }
+        let data = resolution.bindingData
         bind(to: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
+        data.preferredMostRecentChildAfterBind?.markAsMostRecentChild()
+        if let decision = resolution.placementDecision {
+            recordPlacement(decision, for: self)
+        }
         return .res(())
     }
 }
 
+private struct WindowBindingResolution {
+    let bindingData: BindingData
+    let placementDecision: WindowTilingPlacementDecision?
+}
+
 // The function is private because it's unsafe. It leaves the window in unbound state
 @MainActor
-private func unbindAndGetBindingDataForNewWindow(_ windowId: OpaqueWindowId, _ macApp: MacApp, _ workspace: Workspace, window: Window?, _ cm: CancellationMode) async throws -> ResOrTimeout<BindingData> {
+private func unbindAndGetBindingDataForNewWindow(_ windowId: OpaqueWindowId, _ macApp: MacApp, _ workspace: Workspace, window: Window?, startupRect: Rect? = nil, _ cm: CancellationMode) async throws -> ResOrTimeout<WindowBindingResolution> {
     let windowLevel = try await macApp.getWindowLevel(windowId, cm)
     return try await macApp.getAxUiElementWindowType(windowId, windowLevel, cm).map { windowType in
         switch windowType {
-            case .popup: BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .dialog: BindingData(parent: workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .window: unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)
+            case .popup: WindowBindingResolution(bindingData: BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST), placementDecision: nil)
+            case .dialog: WindowBindingResolution(bindingData: BindingData(parent: workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST), placementDecision: nil)
+            case .window: unbindAndGetBindingDataForNewTilingWindow(workspace, window: window, startupRect: startupRect, appBundleId: window == nil ? macApp.rawAppBundleId : nil)
         }
     }
 }
 
 // The function is private because it's unsafe. It leaves the window in unbound state
 @MainActor
-private func unbindAndGetBindingDataForNewTilingWindow(_ workspace: Workspace, window: Window?) -> BindingData {
+private func unbindAndGetBindingDataForNewTilingWindow(
+    _ workspace: Workspace,
+    window: Window?,
+    startupRect: Rect? = nil,
+    appBundleId: String? = nil,
+) -> WindowBindingResolution {
     window?.unbindFromParent() // It's important to unbind to get correct data from below
-    if let (tilingParent, index) = workspace.mostRecentWindowRecursive?.nearestAliveTilingParent() {
-        return BindingData(parent: tilingParent, adaptiveWeight: WEIGHT_AUTO, index: index + 1)
-    } else {
-        return BindingData(
-            parent: workspace.rootTilingContainer,
-            adaptiveWeight: WEIGHT_AUTO,
-            index: INDEX_BIND_LAST,
-        )
-    }
+    let decision = resolveNewTilingWindowPlacement(
+        in: workspace,
+        appBundleId: appBundleId,
+        startupRect: startupRect,
+    )
+    return WindowBindingResolution(bindingData: decision.bindingData, placementDecision: decision)
 }
 
 @MainActor

@@ -119,6 +119,8 @@ extension Point {
                 })
             case .accordion:
                 tree.mostRecentInhabitedChild
+            case .stack:
+                tree.mostRecentInhabitedChild
         }
         guard let target else { return nil }
         return switch target.tilingTreeNodeCasesOrDie() {

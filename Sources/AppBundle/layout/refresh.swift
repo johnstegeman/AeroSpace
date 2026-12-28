@@ -47,6 +47,7 @@ func runHeavyCompleteRefreshSession(
             updateTrayText()
             SecureInputPanel.shared.refresh()
             try await normalizeLayoutReason()
+            broadcastZoneStateChangesIfNeeded()
             if shouldLayoutWorkspaces { try await layoutWorkspaces() }
         }
     }
@@ -80,6 +81,7 @@ func runLightSession<T>(
 
         updateTrayText()
         SecureInputPanel.shared.refresh()
+        broadcastZoneStateChangesIfNeeded()
         if !event.isFocusFollowsMouse { try await layoutWorkspaces() }
         if focusBefore != focusAfter {
             focusAfter?.nativeFocus() // syncFocusToMacOs

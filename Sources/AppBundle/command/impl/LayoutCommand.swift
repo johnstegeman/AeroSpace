@@ -51,21 +51,41 @@ struct LayoutCommand: Command {
         }
         switch targetDescription {
             case .h_accordion:
-                return changeTilingLayout(io, targetLayout: .accordion, targetOrientation: .h, node: node)
+                let result = changeTilingLayout(io, targetLayout: .accordion, targetOrientation: .h, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
             case .v_accordion:
-                return changeTilingLayout(io, targetLayout: .accordion, targetOrientation: .v, node: node)
+                let result = changeTilingLayout(io, targetLayout: .accordion, targetOrientation: .v, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
             case .h_tiles:
-                return changeTilingLayout(io, targetLayout: .tiles, targetOrientation: .h, node: node)
+                let result = changeTilingLayout(io, targetLayout: .tiles, targetOrientation: .h, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
             case .v_tiles:
-                return changeTilingLayout(io, targetLayout: .tiles, targetOrientation: .v, node: node)
+                let result = changeTilingLayout(io, targetLayout: .tiles, targetOrientation: .v, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
             case .accordion:
-                return changeTilingLayout(io, targetLayout: .accordion, targetOrientation: nil, node: node)
+                let result = changeTilingLayout(io, targetLayout: .accordion, targetOrientation: nil, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
             case .tiles:
-                return changeTilingLayout(io, targetLayout: .tiles, targetOrientation: nil, node: node)
+                let result = changeTilingLayout(io, targetLayout: .tiles, targetOrientation: nil, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
+            case .stack:
+                let result = changeTilingLayout(io, targetLayout: .stack, targetOrientation: nil, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
             case .horizontal:
-                return changeTilingLayout(io, targetLayout: nil, targetOrientation: .h, node: node)
+                let result = changeTilingLayout(io, targetLayout: nil, targetOrientation: .h, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
             case .vertical:
-                return changeTilingLayout(io, targetLayout: nil, targetOrientation: .v, node: node)
+                let result = changeTilingLayout(io, targetLayout: nil, targetOrientation: .v, node: node)
+                if result == .succ { recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env) }
+                return result
             case .tiling:
                 guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
                 switch node {
@@ -79,6 +99,7 @@ struct LayoutCommand: Command {
                         } catch {
                             return .fail(io.err(bugPrompt()))
                         }
+                        recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env)
                         return .succ
                 }
             case .floating:
@@ -86,6 +107,7 @@ struct LayoutCommand: Command {
                 let workspace = target.workspace
                 window.bindAsFloatingWindow(to: workspace)
                 if let size = window.lastFloatingSize { window.setAxFrame(nil, size) }
+                recordCapturedWindowAction("layout \(targetDescription.rawValue)", for: target.windowOrNil, env: env)
                 return .succ
         }
     }
@@ -116,6 +138,7 @@ extension ConventionalWindowParentCases {
         return switch layout {
             case .accordion:   tilingContainerOrNil?.layout == .accordion
             case .tiles:       tilingContainerOrNil?.layout == .tiles
+            case .stack:       tilingContainerOrNil?.layout == .stack
             case .horizontal:  tilingContainerOrNil?.orientation == .h
             case .vertical:    tilingContainerOrNil?.orientation == .v
             case .h_accordion: tilingContainerOrNil.map { $0.layout == .accordion && $0.orientation == .h } == true

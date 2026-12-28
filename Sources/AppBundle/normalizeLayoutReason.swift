@@ -55,16 +55,32 @@ import Common
 @MainActor func exitMacOsNativeUnconventionalState(
     window: Window,
     prevParentKind: WindowParentCases.Kind,
-    workspace: Workspace,
+    workspace defaultWorkspace: Workspace,
     _ cm: CancellationMode,
 ) async throws {
+    let isRestoringFromMacosMinimize = window.parent?.kind == .macosMinimizedWindowsContainer
+    let rememberedWorkspace = isRestoringFromMacosMinimize ? window.lastMacosMinimizedWorkspaceName : nil
+    let workspace = isRestoringFromMacosMinimize
+        ? window.macosMinimizeRestoreWorkspace(fallback: defaultWorkspace)
+        : defaultWorkspace
+    let shouldSyncFocusToRestoredWorkspace =
+        isRestoringFromMacosMinimize && isNativeFocusedWindow(window)
+
     window.layoutReason = .standard
     var relayoutResult: ResOrTimeout<Void> = .res(())
     switch prevParentKind {
         case .floatingWindowsContainer:
             window.bindAsFloatingWindow(to: workspace)
         case .tilingContainer:
-            relayoutResult = try await window.relayoutWindow(on: workspace, cm, forceTile: true)
+            if !workspace.zoneContainers.isEmpty,
+               let profile = workspace.activeZoneProfile,
+               let zoneName = ZoneMemory.shared.rememberedZone(for: window, profile: profile),
+               let zone = workspace.zoneContainers[zoneName]
+            {
+                window.bind(to: zone, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+            } else {
+                relayoutResult = try await window.relayoutWindow(on: workspace, cm, forceTile: true)
+            }
         case .macosPopupWindowsContainer: // Since the window was minimized/fullscreened it was mistakenly detected as popup. Relayout the window
             relayoutResult = try await window.relayoutWindow(on: workspace, cm)
         case .macosMinimizedWindowsContainer, .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer: // wtf case, should never be possible. But If encounter it, let's just re-layout window
@@ -72,5 +88,20 @@ import Common
     }
     if case .timeout = relayoutResult {
         window.layoutReason = .macos(prevParentKind: prevParentKind)
+    }
+    if isRestoringFromMacosMinimize {
+        // Dock restore updates native focus before the window is rebound to its remembered workspace.
+        if shouldSyncFocusToRestoredWorkspace {
+            _ = window.focusWindow()
+        }
+        telemetryLog("window.macosMinimizeRestored", payload: compactTelemetry(
+            ("windowId", .int(Int(window.windowId))),
+            ("appBundleId", telemetryString(window.app.rawAppBundleId)),
+            ("restoreWorkspace", telemetryString(workspace.name)),
+            ("fallbackWorkspace", telemetryString(defaultWorkspace.name)),
+            ("rememberedWorkspace", telemetryString(rememberedWorkspace)),
+            ("usedRememberedWorkspace", .bool(rememberedWorkspace != nil && rememberedWorkspace != defaultWorkspace.name)),
+        ))
+        window.clearRememberedMacosMinimizedWorkspace()
     }
 }

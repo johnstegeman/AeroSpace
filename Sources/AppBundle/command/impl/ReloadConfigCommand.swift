@@ -49,14 +49,27 @@ struct ReloadConfigResult {
         }
     }
     if parseResult.allowReloadConfig && !args.dryRun {
+        telemetryLog("config.reloadFinished", payload: compactTelemetry(
+            ("configPath", .string(result.configUrl.path)),
+            ("dryRun", .bool(args.dryRun)),
+            ("monitorProfileCount", .int(parseResult.config.monitorProfiles.count)),
+            ("ok", .bool(errors.isEmpty)),
+            ("zoneDefinitionCount", .int(parseResult.config.zones.zones.count)),
+            ("zonePresetCount", .int(parseResult.config.zonePresets.count))
+        ))
         TrayMenuModel.shared.lastReloadConfigContainedWarnings = containsWarnings
         resetHotKeys()
         config = parseResult.config
+        defaultZonesConfig = parseResult.config.zones
         configUrl = result.configUrl
         await activateMode_nonCancellable(activeMode)
         syncStartAtLogin()
         syncFocusFollowsMouse(config)
         syncConfigFileWatcher()
+        for workspace in Workspace.all {
+            workspace.ensureZoneContainers(for: workspace.workspaceMonitorInfo, force: true)
+        }
+        await applyMatchingMonitorProfile()
     }
 
     if warningsAsErrors {

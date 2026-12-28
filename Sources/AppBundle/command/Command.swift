@@ -33,3 +33,21 @@ extension Command {
         return await Shell.cmd(self).run(env, stdin)
     }
 }
+
+private func commandTelemetryPayload(_ command: any Command, _ env: CmdEnv) -> [String: TelemetryValue] {
+    var payload: [String: TelemetryValue] = [
+        "command": .string(command.info.kind.rawValue),
+        "description": .string(String(describing: command)),
+    ]
+    if let commandSource = env.commandSource {
+        payload["commandSource"] = .string(commandSource.rawValue)
+        payload["commandIsAutomation"] = .bool(commandSource != .hotkey && commandSource != .trayMenu && commandSource != .cli)
+    }
+    if let windowId = env.windowId {
+        payload["windowId"] = .int(Int(windowId))
+    }
+    if let workspaceName = env.workspaceName {
+        payload["workspace"] = .string(workspaceName)
+    }
+    return payload
+}

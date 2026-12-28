@@ -18,8 +18,8 @@ struct SwapCommand: Command {
         switch args.target.val {
             case .direction(let direction):
                 switch currentWindow.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
-                    case let (parent, _, neighborIndex)?:
-                        targetWindow = parent.children[neighborIndex].findInhabitedLeafWindowRecursive(snappedTo: direction.opposite)
+                    case let (parent, ownIndex, _)?:
+                        targetWindow = parent.children[ownIndex + direction.containerFocusOffset(parent)].findInhabitedLeafWindowRecursive(snappedTo: direction.opposite)
                     case nil where args.wrapAround:
                         targetWindow = target.workspace.findInhabitedLeafWindowRecursive(snappedTo: direction.opposite)
                     case nil:
@@ -52,6 +52,7 @@ struct SwapCommand: Command {
         if args.swapFocus {
             return .from(bool: targetWindow.focusWindow())
         }
+        currentWindow.markAsMostRecentChild()
         return .succ
     }
 }
