@@ -248,12 +248,16 @@ extension Workspace {
                 rebuildZoneContainers(for: monitor, zoneDefinitions: config.zones.zones)
             }
         } else if !shouldHaveZones && !zoneContainers.isEmpty {
+            // A non-ultrawide screen can't hold the columns: drop them and leave the workspace as a
+            // single accordion, so the focused window fills the usable screen. Zone assignments are
+            // saved on deactivate, so plugging the ultrawide back in restores them.
+            let rootLayout: Layout? = !monitor.isUltrawide && !zonesDisabledByProfile ? .accordion : nil
             if let snapshot = meetingModeSnapshot {
                 activeZonePresetName = snapshot.previousActiveZonePresetName
                 meetingModeSnapshot = nil
-                deactivateZones(saveAssignments: false)
+                deactivateZones(saveAssignments: false, rootLayout: rootLayout, zoneStateIsGone: true)
             } else {
-                deactivateZones(preserveGeometry: !zonesDisabledByProfile && !monitor.isUltrawide)
+                deactivateZones(rootLayout: rootLayout, zoneStateIsGone: true)
             }
         }
     }
@@ -344,7 +348,12 @@ extension Workspace {
     }
 
     @MainActor
-    private func deactivateZones(saveAssignments: Bool = true, preserveGeometry: Bool = false) {
+    private func deactivateZones(saveAssignments: Bool = true, rootLayout: Layout? = nil, zoneStateIsGone: Bool = false) {
+        // Re-binding windows marks the last one moved as the most recent child, so remember which
+        // window should end up in front: the focused one, or this workspace's remembered window when
+        // the workspace isn't focused (every workspace is deactivated on a screen change).
+        let frontWindow = globalFocus.windowOrNil?.takeIf { $0.nodeWorkspace === self }
+            ?? rootTilingContainer.mostRecentWindowRecursive
         let previousZoneCount = activeZoneDefinitions.count
         let previousPresetName = activeZonePresetName
         if saveAssignments, let profile = activeZoneProfile {
@@ -360,26 +369,34 @@ extension Workspace {
         activeZoneProfile = nil
         let orderedZoneNames = activeZoneDefinitions.map(\.id)
         activeZoneDefinitions = []
-        if preserveGeometry {
-            zoneContainers = [:]
-        } else {
-            for zoneName in orderedZoneNames {
-                guard let zone = zoneContainers[zoneName] else { continue }
-                for child in zone.children {
-                    child.bind(to: rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-                }
-                zone.unbindFromParent()
-            }
-            zoneContainers = [:]
-            rootTilingContainer.layout = config.defaultRootContainerLayout
-            if let saved = savedRootOrientation {
-                rootTilingContainer.changeOrientation(saved)
-                savedRootOrientation = nil
-            }
+        if zoneStateIsGone {
+            // Zone-scoped state from the columns is meaningless once the columns are gone.
+            // (A rebuild keeps it: the zone preset or focus mode is still in effect.)
+            savedZoneWeights = nil
+            focusModeZone = nil
+            focusedZone = nil
         }
+        for zoneName in orderedZoneNames {
+            guard let zone = zoneContainers[zoneName] else { continue }
+            for child in zone.children {
+                child.bind(to: rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+            }
+            zone.unbindFromParent()
+        }
+        zoneContainers = [:]
+        rootTilingContainer.layout = rootLayout ?? config.defaultRootContainerLayout
+        if let saved = savedRootOrientation {
+            rootTilingContainer.changeOrientation(saved)
+            savedRootOrientation = nil
+        }
+        // Put the remembered window back on top, so an accordion shows it rather than the last moved
+        // window.
+        frontWindow?.markAsMostRecentChild()
         telemetryLog("zone.deactivated", payload: compactTelemetry(
             ("monitorName", .string(workspaceMonitorInfo.name)),
-            ("preserveGeometry", .bool(preserveGeometry)),
+            ("monitorRect", telemetryRectValue(workspaceMonitorInfo.rect)),
+            ("visibleRect", telemetryRectValue(workspaceMonitorInfo.visibleRect)),
+            ("rootLayout", .string(rootTilingContainer.layout.rawValue)),
             ("presetName", telemetryString(previousPresetName)),
             ("workspace", .string(name)),
             ("zoneCount", .int(previousZoneCount))

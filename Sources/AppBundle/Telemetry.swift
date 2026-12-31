@@ -64,6 +64,16 @@ func telemetryString(_ value: String?) -> TelemetryValue? {
     value.map { .string($0) }
 }
 
+func telemetryRectValue(_ rect: Rect) -> TelemetryValue {
+    .object(compactTelemetry(
+        ("x", .double(rect.minX)),
+        ("y", .double(rect.minY)),
+        ("width", .double(rect.width)),
+        ("height", .double(rect.height)),
+        ("maxX", .double(rect.maxX)),
+        ("maxY", .double(rect.maxY)),
+    ))
+}
 @MainActor
 func telemetrySessionPayload() -> [String: TelemetryValue] {
     let zoneMemoryStats = ZoneMemory.shared.stats()

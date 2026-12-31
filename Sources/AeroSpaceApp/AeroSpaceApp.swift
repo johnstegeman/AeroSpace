@@ -10,6 +10,7 @@ struct AeroSpaceApp: App {
     @Environment(\.openWindow) var openWindow: OpenWindowAction
 
     init() {
+        dumpScreenGeometriesIfRequested() // --dump-screen-geometry: print the screens and exit
         initAppBundle()
     }
 
