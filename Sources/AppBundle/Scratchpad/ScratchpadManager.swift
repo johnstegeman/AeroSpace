@@ -347,6 +347,38 @@ final class ScratchpadManager {
         return .succ
     }
 
+    // MARK: - Remove / hide all
+
+    /// `scratchpad remove`: a hidden member is shown first into the focused workspace at its
+    /// remembered rect. The explicit flag is cleared, and a listed app's window becomes excluded
+    /// for its window lifetime. A visible window stays floating where it is.
+    func removeFromScratchpad(_ window: Window) async {
+        if isHidden(window) {
+            await showMember(window, origin: .cli, event: "scratchpad.shown")
+        }
+        explicitMemberIds.remove(window.windowId)
+        excludedWindowIds.remove(window.windowId)
+        if isListedApp(window.app.rawAppBundleId) {
+            excludedWindowIds.insert(window.windowId)
+        }
+        memberFocusRecency.removeAll { $0 == window.windowId }
+    }
+
+    /// `scratchpad hide --all`: hides every currently shown member (adding no members), then moves
+    /// focus to a non-scratchpad window. Returns how many windows were hidden.
+    @discardableResult
+    func hideAllShowing(origin: ScratchpadOrigin) async -> Int {
+        let shown = allKnownWindows().filter { isMember($0) && !isHidden($0) }
+        var count = 0
+        for window in shown {
+            if await hideMember(window, origin: origin, event: "scratchpad.hidden") {
+                count += 1
+            }
+        }
+        focusNonScratchpadWindow()
+        return count
+    }
+
     private func clampedRect(_ rect: Rect, into visibleRect: Rect) -> Rect {
         let (topLeft, size) = clampFloatingWindowRect(rect, into: visibleRect)
         return Rect(topLeftX: topLeft.x, topLeftY: topLeft.y, width: size.width, height: size.height)

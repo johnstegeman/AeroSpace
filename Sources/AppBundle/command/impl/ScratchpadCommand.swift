@@ -19,8 +19,10 @@ struct ScratchpadCommand: Command {
                 return await toggle(env, io)
             case .summon:
                 return await summon(env, io)
-            default:
-                return .fail(io.err("scratchpad: not implemented"))
+            case .remove:
+                return await remove(env, io)
+            case .hide:
+                return await hide(env, io)
         }
     }
 
@@ -66,6 +68,21 @@ struct ScratchpadCommand: Command {
         return report(await ScratchpadManager.shared.summonApp(appId, origin: .summon), appId: appId, io: io)
     }
 
+    @MainActor
+    private func remove(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
+        guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
+        guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
+        await ScratchpadManager.shared.removeFromScratchpad(window)
+        return .succ
+    }
+
+    @MainActor
+    private func hide(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
+        guard args.all else { return .fail(io.err("ERROR: hide requires --all")) }
+        let manager = ScratchpadManager.shared
+        await manager.hideAllShowing(origin: manager.resolvedOrigin(env))
+        return .succ
+    }
     @MainActor
     private func report(_ result: BinaryExitCode, appId: String, io: CmdIo) -> BinaryExitCode {
         result.rawValue == EXIT_CODE_ZERO ? .succ : .fail(io.err("scratchpad: no member windows for \(appId)"))
