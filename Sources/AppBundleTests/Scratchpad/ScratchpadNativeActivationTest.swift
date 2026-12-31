@@ -89,8 +89,13 @@ import XCTest
         await manager.hideMember(a, origin: .cli, event: "scratchpad.moved")
         await manager.hideMember(b, origin: .cli, event: "scratchpad.moved")
         XCTAssertTrue(manager.isHidden(a) && manager.isHidden(b))
-        XCTAssertTrue(otherWindow.focusWindow())
-        otherWindow.nativeFocus()
+
+        var finderCalled = false
+        manager.activateFinderForTests = { finderCalled = true }
+        let emptyWorkspace = Workspace.getOrCreate(byName: "empty-native-activation")
+        XCTAssertTrue(emptyWorkspace.focusWorkspace())
+        XCTAssertNil(globalFocus.windowOrNil)
+        XCTAssertFalse(finderCalled)
 
         let t0 = Date(timeIntervalSince1970: 1_000_000)
         manager.noteWindowClosed(otherWindow, at: t0)
@@ -103,8 +108,9 @@ import XCTest
         XCTAssertTrue(manager.isHidden(a))
         XCTAssertTrue(manager.isHidden(b))
         XCTAssertEqual(lastKnownNativeFocusedWindowId, a.windowId)
-        XCTAssertEqual(globalFocus.windowOrNil?.windowId, otherWindow.windowId)
-        XCTAssertEqual(other.focusedWindow?.windowId, otherWindow.windowId)
+        XCTAssertTrue(finderCalled) // focusNonScratchpadWindow ran: empty focused workspace -> Finder fallback
+        XCTAssertNil(globalFocus.windowOrNil)
+        XCTAssertTrue(globalFocus.workspace === emptyWorkspace)
 
         // Native focus still lagging on the hidden window (no id change) -> no re-trigger even after
         // the suppression window expires.
