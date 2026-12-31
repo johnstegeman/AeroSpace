@@ -1,3 +1,4 @@
+import AppKit
 import Common
 import Foundation
 
@@ -27,6 +28,8 @@ final class ScratchpadManager {
     var explicitMemberIds: Set<OpaqueWindowId> = []
     var excludedWindowIds: Set<OpaqueWindowId> = []
     var windowPositions: [OpaqueWindowId: [String: Rect]] = [:]
+    /// Test hook for the Finder fallback. When nil, the real Finder is activated outside unit tests.
+    var activateFinderForTests: (() -> Void)? = nil
 
     init(store: ScratchpadStore = .shared) {
         self.store = store
@@ -71,6 +74,119 @@ final class ScratchpadManager {
                 "\(window.app.rawAppBundleId ?? "") \(window.windowId.rawId) \(isHidden(window) ? "hidden" : "shown")"
             }
             .sorted()
+    }
+
+    // MARK: - Hidden window lifecycle
+
+    func currentSetupKey() -> String {
+        ScratchpadStore.setupKey(monitors: globalSortedMonitorInfos)
+    }
+
+    func resolvedOrigin(_ env: CmdEnv) -> ScratchpadOrigin {
+        env.commandSource == .cli ? .cli : .hotkey
+    }
+
+    /// Binds a floating member window into the global hidden container, remembers its rect and
+    /// parks it at the hideInCorner corner position. Returns false (no-op) for tiled or already
+    /// hidden windows.
+    @discardableResult
+    func hideMember(_ window: Window, origin: ScratchpadOrigin, event: String) async -> Bool {
+        if !window.isFloating || isHidden(window) { return false }
+        let wasFocused = globalFocus.windowOrNil?.windowId == window.windowId
+        let rect = try? await window.getAxRect(.cancellable)
+        let monitor: MonitorInfo = rect?.center.monitorApproximation ?? globalFocus.workspace.workspaceMonitorInfo
+        let setupKey = currentSetupKey()
+        if let rect {
+            windowPositions[window.windowId, default: [:]][setupKey] = rect
+            store.remember(
+                rect,
+                bundleId: window.app.rawAppBundleId ?? "",
+                monitor: monitor,
+                setupKey: setupKey,
+            )
+        }
+        window.bind(to: macosScratchpadWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+        hiddenWindowIds.insert(window.windowId)
+        // The hidden container has no nodeMonitorInfo, so layout/hideInCorner will not park it
+        parkHiddenWindow(window, on: monitor, monitors: globalSortedMonitorInfos, size: rect?.size ?? window.lastFloatingSize)
+        telemetryLog(event, payload: scratchpadTelemetryPayload(
+            appBundleId: window.app.rawAppBundleId,
+            windowId: window.windowId,
+            origin: origin,
+        ))
+        if wasFocused {
+            focusNonScratchpadWindow()
+        }
+        return true
+    }
+
+    /// The corner where a hidden window can be parked while overlapping the fewest monitors.
+    /// Shared with `layoutWorkspaces()` so both pick the same side, including multi-monitor setups.
+    func optimalHideCorner(for monitor: MonitorInfo, monitors: [MonitorInfo]) -> OptimalHideCorner {
+        let xOff = monitor.width * 0.1
+        let yOff = monitor.height * 0.1
+        // brc = bottomRightCorner
+        let brc1 = monitor.rect.bottomRightCorner + Point(x: 2, y: -yOff)
+        let brc2 = monitor.rect.bottomRightCorner + Point(x: -xOff, y: 2)
+        let brc3 = monitor.rect.bottomRightCorner + Point(x: 2, y: 2)
+
+        // blc = bottomLeftCorner
+        let blc1 = monitor.rect.bottomLeftCorner + Point(x: -2, y: -yOff)
+        let blc2 = monitor.rect.bottomLeftCorner + Point(x: xOff, y: 2)
+        let blc3 = monitor.rect.bottomLeftCorner + Point(x: -2, y: 2)
+
+        func contains(_ monitor: MonitorInfo, _ point: Point) -> Int { monitor.rect.contains(point) ? 1 : 0 }
+        let important = 10
+
+        return monitors.sumOfInt { contains($0, blc1) + contains($0, blc2) + important * contains($0, blc3) } <
+            monitors.sumOfInt { contains($0, brc1) + contains($0, brc2) + important * contains($0, brc3) }
+            ? .bottomLeftCorner
+            : .bottomRightCorner
+    }
+
+    /// Top-left position for a parked hidden window, reusing `MacWindow.hideInCorner`'s corner math.
+    func parkOrigin(for window: Window, monitor: MonitorInfo, monitors: [MonitorInfo], size: CGSize) -> Point {
+        switch optimalHideCorner(for: monitor, monitors: monitors) {
+            case .bottomLeftCorner:
+                let onePixelOffset: Point = isZoomApp(window) ? .zero : Point(x: 1, y: -1)
+                return monitor.visibleRect.bottomLeftCorner + onePixelOffset + Point(x: -size.width, y: 0)
+            case .bottomRightCorner:
+                let onePixelOffset: Point = isZoomApp(window) ? .zero : Point(x: 1, y: 1)
+                return monitor.visibleRect.bottomRightCorner + onePixelOffset
+        }
+    }
+
+    func parkHiddenWindow(_ window: Window, on monitor: MonitorInfo, monitors: [MonitorInfo], size: CGSize?) {
+        guard let size = size ?? window.lastFloatingSize else { return }
+        window.setAxFrame(parkOrigin(for: window, monitor: monitor, monitors: monitors, size: size), size)
+    }
+
+    /// Restores a window from parking: clamps the rect into the monitor and applies it.
+    /// Used by show, restore, setup change and enable.
+    @discardableResult
+    func unparkWindow(_ window: Window, to rect: Rect, on monitor: MonitorInfo) -> Rect {
+        let (topLeft, size) = clampFloatingWindowRect(rect, into: monitor.visibleRect)
+        window.setAxFrame(topLeft, size)
+        return Rect(topLeftX: topLeft.x, topLeftY: topLeft.y, width: size.width, height: size.height)
+    }
+
+    /// Moves focus to the most recent non-hidden window of the focused workspace, or activates
+    /// Finder when there is nothing focusable. Never writes `lastKnownNativeFocusedWindowId`:
+    /// leaving it as the hidden window id means a lagging native focus is not a "change", and
+    /// `updateFocusCache` records the new window (or nil) once macOS actually switches.
+    func focusNonScratchpadWindow() {
+        if let candidate = globalFocus.workspace.mostRecentWindowRecursive?.takeIf({ !isHidden($0) }) {
+            _ = candidate.focusWindow()
+            candidate.nativeFocus()
+        } else if let activateFinderForTests {
+            activateFinderForTests()
+        } else if !isUnitTest {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
+        }
+    }
+
+    private func isZoomApp(_ window: Window) -> Bool {
+        (window.app as? MacApp)?.appId == .zoom || window.app.rawAppBundleId == KnownBundleId.zoom.rawValue
     }
 
     private func allKnownWindows() -> [Window] {

@@ -1,6 +1,6 @@
 import Common
 
-@MainActor private var lastKnownNativeFocusedWindowId: OpaqueWindowId? = nil
+@MainActor var lastKnownNativeFocusedWindowId: OpaqueWindowId? = nil
 
 @MainActor
 func isNativeFocusedWindow(_ window: Window) -> Bool {
