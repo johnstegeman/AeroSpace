@@ -25,6 +25,10 @@ final class ScratchpadStore {
     /// setupKey -> bundle id -> monitor key ("<x>,<y>") -> position
     private var data: [String: [String: [String: SavedScratchpadPosition]]] = [:]
     let storageURL: URL
+    /// While true, `remember` updates in-memory data but defers the JSON write until `flush()`.
+    /// Move capture coalesces its per-window updates into a single write with this.
+    var isSaveDeferred = false
+    private var hasPendingSave = false
 
     private static var defaultURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -52,6 +56,17 @@ final class ScratchpadStore {
             updatedAt: Date(),
         )
         data[setupKey, default: [:]][bundleId, default: [:]][Self.monitorKey(monitorRect.topLeftCorner)] = position
+        if isSaveDeferred {
+            hasPendingSave = true
+        } else {
+            save()
+        }
+    }
+
+    /// Writes any deferred in-memory updates to disk. No-op when nothing is pending.
+    func flush() {
+        guard hasPendingSave else { return }
+        hasPendingSave = false
         save()
     }
 

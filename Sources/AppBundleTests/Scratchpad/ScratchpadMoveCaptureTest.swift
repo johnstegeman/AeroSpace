@@ -183,6 +183,8 @@ import XCTest
         XCTAssertNil(manager.lastSetupKey)
 
         let laptop = FakeMonitor.standard
+        setTestMonitorsOverride([laptop])
+        await gcMonitors()
         let focusedMonitor = globalFocus.workspace.workspaceMonitorInfo
         await manager.handleSetupChangeIfNeeded(monitors: [laptop])
 
@@ -200,6 +202,32 @@ import XCTest
         XCTAssertTrue(manager.isHidden(hidden))
         XCTAssertTrue(manager.windowPositions.isEmpty)
         XCTAssertNil(manager.store.saved(bundleId: slackBundleId, setupKey: manager.lastSetupKey!, monitorTopLeft: focusedMonitor.rect.topLeftCorner))
+    }
+
+    func testSetupChangeSkippedWhileModelMonitorsStale() async throws {
+        let ws = globalFocus.workspace
+        let slack = TestApp(bundleId: slackBundleId)
+        let ultraRect = Rect(topLeftX: 2000, topLeftY: 600, width: 800, height: 600)
+        let w = TestWindow.new(id: 1, parent: ws.floatingWindowsContainer, app: slack, rect: ultraRect)
+        defer { if w.isBound { w.unbindFromParent() } }
+        let manager = ScratchpadManager.shared
+        let ultraKey = manager.currentSetupKey()
+        manager.lastSetupKey = ultraKey
+
+        // A light session can see fresh monitors before Monitor nodes are reconciled: a mismatched
+        // monitors argument must be ignored without consuming the setup change.
+        await manager.handleSetupChangeIfNeeded(monitors: [FakeMonitor.standard])
+
+        XCTAssertEqual(manager.lastSetupKey, ultraKey)
+        let frame = try await w.getAxRect(.cancellable)
+        XCTAssertEqual(frame, ultraRect)
+
+        // The post-gcMonitors heavy session owns the real change.
+        let laptop = FakeMonitor.standard
+        setTestMonitorsOverride([laptop])
+        await gcMonitors()
+        await manager.handleSetupChangeIfNeeded(monitors: [laptop])
+        XCTAssertEqual(manager.lastSetupKey, ScratchpadStore.setupKey(monitors: [laptop]))
     }
 
     func testSetupChangeClampsAndCornerParks() async throws {

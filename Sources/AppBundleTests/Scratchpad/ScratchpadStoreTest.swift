@@ -69,4 +69,22 @@ import Testing
         // The same-setup branch still excludes the focused monitor's own entry
         #expect(store.fallback(bundleId: "com.granola.app", setupKey: laptopKey, excludingMonitorTopLeft: Point.zero) == nil)
     }
+    @Test func deferredSaveCoalescesUntilFlush() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("scratchpad-store-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = ScratchpadStore(storageURL: url)
+        let ultra = FakeMonitor.ultrawide
+        let uk = ScratchpadStore.setupKey(monitors: [ultra])
+        let r1 = Rect(topLeftX: 100, topLeftY: 50, width: 900, height: 700)
+        let r2 = Rect(topLeftX: 200, topLeftY: 80, width: 900, height: 700)
+        store.isSaveDeferred = true
+        store.remember(r1, bundleId: "com.granola.app", monitor: ultra, setupKey: uk)
+        // In-memory data is updated immediately, but nothing is written to disk yet.
+        #expect(store.saved(bundleId: "com.granola.app", setupKey: uk, monitorTopLeft: ultra.rect.topLeftCorner)?.rect == r1)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        store.remember(r2, bundleId: "com.granola.app", monitor: ultra, setupKey: uk)
+        store.isSaveDeferred = false
+        store.flush()
+        #expect(ScratchpadStore(storageURL: url).saved(bundleId: "com.granola.app", setupKey: uk, monitorTopLeft: ultra.rect.topLeftCorner)?.rect == r2)
+    }
 }

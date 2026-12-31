@@ -240,6 +240,12 @@ final class ScratchpadManager {
     /// Only members on a visible workspace and not hidden in a corner are considered.
     func captureUserMoves_nonCancellable() async {
         guard lastSetupKey == currentSetupKey() else { return }
+        // Coalesce the per-window store writes of this pass into a single JSON write.
+        store.isSaveDeferred = true
+        defer {
+            store.isSaveDeferred = false
+            store.flush()
+        }
         for window in allKnownWindows() {
             let eligible = isMember(window) && !isHidden(window) &&
                 window.nodeWorkspace?.isVisible == true && !window.isHiddenInCorner
@@ -266,7 +272,13 @@ final class ScratchpadManager {
     /// hidden in a corner, and re-parks hidden windows without touching saved positions.
     func handleSetupChangeIfNeeded(monitors: [MonitorInfo]) async {
         let newKey = ScratchpadStore.setupKey(monitors: monitors)
+        // A light session can arrive before gcMonitors() has reconciled Monitor nodes with the fresh
+        // monitors. Leave the setup change to the post-gcMonitors heavy session instead of acting
+        // on stale Monitor nodes.
+        if ScratchpadStore.setupKey(monitors: Monitor.all.map(\.info)) != newKey { return }
         let focusedMonitor = globalFocus.workspace.workspaceMonitorInfo
+        // Park with the fresh monitor info passed in, not the possibly-stale model monitor.
+        let parkMonitor = monitors.first { $0.rect.topLeftCorner == focusedMonitor.rect.topLeftCorner } ?? monitors.first
         if let lastSetupKey {
             if lastSetupKey == newKey { return }
             self.lastSetupKey = newKey
@@ -287,10 +299,12 @@ final class ScratchpadManager {
         } else {
             self.lastSetupKey = newKey
         }
-        // Hidden windows re-park at the corner on the focused monitor without changing positions.
-        for window in allKnownWindows() where isMember(window) && isHidden(window) {
-            let size = (try? await window.getAxRect(.cancellable))?.size ?? window.lastFloatingSize
-            parkHiddenWindow(window, on: focusedMonitor, monitors: monitors, size: size)
+        // Hidden windows re-park at the corner on the fresh focused monitor without changing positions.
+        if let parkMonitor {
+            for window in allKnownWindows() where isMember(window) && isHidden(window) {
+                let size = (try? await window.getAxRect(.cancellable))?.size ?? window.lastFloatingSize
+                parkHiddenWindow(window, on: parkMonitor, monitors: monitors, size: size)
+            }
         }
     }
 
