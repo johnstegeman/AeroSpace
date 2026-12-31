@@ -291,4 +291,23 @@ import XCTest
         let ultraSaved = store.saved(bundleId: slackBundleId, setupKey: ultraKey, monitorTopLeft: ultra.rect.topLeftCorner)
         XCTAssertEqual(ultraSaved?.rect, ultraRect)
     }
+
+    func testNilBundleIdSkipsStoreButRecordsWindowPosition() async throws {
+        let ws = globalFocus.workspace
+        let appWithoutBundleId = TestApp(bundleId: nil)
+        let rect = Rect(topLeftX: 100, topLeftY: 100, width: 400, height: 300)
+        let w = TestWindow.new(id: 1, parent: ws.floatingWindowsContainer, app: appWithoutBundleId, rect: rect)
+        defer { if w.isBound { w.unbindFromParent() } }
+        let manager = ScratchpadManager.shared
+        let setupKey = manager.currentSetupKey()
+
+        manager.recordUserMove(of: w, rect: rect)
+        XCTAssertEqual(manager.windowPositions[w.windowId]?[setupKey], rect)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manager.store.storageURL.path))
+
+        let hid = await manager.hideMember(w, origin: .cli, event: "scratchpad.moved")
+        XCTAssertTrue(hid)
+        XCTAssertEqual(manager.windowPositions[w.windowId]?[setupKey], rect)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manager.store.storageURL.path))
+    }
 }

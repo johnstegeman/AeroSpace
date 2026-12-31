@@ -219,6 +219,13 @@ final class MacWindow: Window {
         prevUnhiddenProportionalPositionInsideWorkspaceRect != nil
     }
 
+    /// Drops the remembered hide-in-corner proportional position without moving the window, so a
+    /// later `unhideFromCorner()` cannot override a frame written by the scratchpad.
+    @MainActor
+    override func clearHiddenInCornerStateWithoutApplyingFrame() {
+        prevUnhiddenProportionalPositionInsideWorkspaceRect = nil
+    }
+
     override func getAxSize(_ cm: CancellationMode) async throws -> CGSize? {
         try await macApp.getAxSize(windowId, cm)
     }

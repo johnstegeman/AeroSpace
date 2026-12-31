@@ -207,4 +207,49 @@ import XCTest
         XCTAssertEqual(lastKnownNativeFocusedWindowId, 999)
         XCTAssertNotEqual(globalFocus.windowOrNil?.windowId, hidden.windowId)
     }
+
+    func testNativeActivationSkipsHiddenAppWindowsAndSummons() async {
+        config.scratchpad.appIds = [slackBundleId]
+        let ws = globalFocus.workspace
+        let slack = TestApp(bundleId: slackBundleId)
+        let hiddenMember = TestWindow.new(id: 1, parent: ws.floatingWindowsContainer, app: slack, rect: Rect(topLeftX: 100, topLeftY: 100, width: 400, height: 300))
+        let hiddenAppWindow = TestWindow.new(id: 2, parent: ws.macOsNativeHiddenAppsWindowsContainer, app: slack, rect: Rect(topLeftX: 10, topLeftY: 10, width: 300, height: 200))
+        defer { for w in [hiddenMember, hiddenAppWindow] where w.isBound { w.unbindFromParent() } }
+        let manager = ScratchpadManager.shared
+        await manager.hideMember(hiddenMember, origin: .cli, event: "scratchpad.moved")
+        XCTAssertTrue(manager.isHidden(hiddenMember))
+
+        lastKnownNativeFocusedWindowId = 999
+        appForTests = slack
+        slack.focusedWindow = hiddenMember
+
+        let handled = await manager.handleNativeActivationAfterRefresh()
+
+        XCTAssertTrue(handled)
+        XCTAssertFalse(manager.isHidden(hiddenMember))
+        XCTAssertEqual(globalFocus.windowOrNil?.windowId, hiddenMember.windowId)
+    }
+
+    func testNativeActivationVisibleRedirectPicksLowestWindowId() async {
+        config.scratchpad.appIds = [slackBundleId]
+        let ws = globalFocus.workspace
+        let slack = TestApp(bundleId: slackBundleId)
+        let tiledHigh = TestWindow.new(id: 5, parent: ws.rootTilingContainer, app: slack, rect: Rect(topLeftX: 0, topLeftY: 0, width: 300, height: 200))
+        let tiledLow = TestWindow.new(id: 3, parent: ws.rootTilingContainer, app: slack, rect: Rect(topLeftX: 300, topLeftY: 0, width: 300, height: 200))
+        let hidden = TestWindow.new(id: 1, parent: ws.floatingWindowsContainer, app: slack, rect: Rect(topLeftX: 100, topLeftY: 100, width: 400, height: 300))
+        defer { for w in [tiledHigh, tiledLow, hidden] where w.isBound { w.unbindFromParent() } }
+        let manager = ScratchpadManager.shared
+        await manager.hideMember(hidden, origin: .cli, event: "scratchpad.moved")
+        XCTAssertTrue(manager.isHidden(hidden))
+
+        lastKnownNativeFocusedWindowId = 999
+        appForTests = slack
+        slack.focusedWindow = hidden
+
+        let handled = await manager.handleNativeActivationAfterRefresh()
+
+        XCTAssertTrue(handled)
+        XCTAssertTrue(manager.isHidden(hidden))
+        XCTAssertEqual(globalFocus.windowOrNil?.windowId, tiledLow.windowId)
+    }
 }

@@ -83,6 +83,15 @@ final class ScratchpadManager {
         allKnownWindows().filter { $0.app.rawAppBundleId == bundleId }
     }
 
+    /// The lowest-id window of an app that is really on screen on a workspace (not minimized,
+    /// popup, hidden-app or scratchpad-hidden). Deterministic: dictionary order is not.
+    private func firstVisibleWorkspaceWindow(forApp bundleId: String) -> Window? {
+        appWindows(bundleId: bundleId)
+            .filter { !isHidden($0) && ($0.parent is TilingContainer || $0.parent is FloatingWindowsContainer) }
+            .sorted { $0.windowId.rawId < $1.windowId.rawId }
+            .first
+    }
+
     func listLines() -> [String] {
         allKnownWindows()
             .filter(isMember)
@@ -109,17 +118,29 @@ final class ScratchpadManager {
     func hideMember(_ window: Window, origin: ScratchpadOrigin, event: String) async -> Bool {
         if !window.isFloating || isHidden(window) { return false }
         let wasFocused = globalFocus.windowOrNil?.windowId == window.windowId
-        let rect = try? await window.getAxRect(.cancellable)
+        // layoutWorkspaces() parks windows of an invisible workspace at the hideInCorner corner.
+        // That parking rect is not the window's position: never remember it.
+        let parked = window.isHiddenInCorner || window.nodeWorkspace?.isVisible != true
+        let rect: Rect? = if parked {
+            nil
+        } else {
+            try? await window.getAxRect(.cancellable)
+        }
         let monitor: MonitorInfo = rect?.center.monitorApproximation ?? globalFocus.workspace.workspaceMonitorInfo
         let setupKey = currentSetupKey()
         if let rect {
             windowPositions[window.windowId, default: [:]][setupKey] = rect
-            store.remember(
-                rect,
-                bundleId: window.app.rawAppBundleId ?? "",
-                monitor: monitor,
-                setupKey: setupKey,
-            )
+            if let bundleId = window.app.rawAppBundleId {
+                store.remember(
+                    rect,
+                    bundleId: bundleId,
+                    monitor: monitor,
+                    setupKey: setupKey,
+                )
+            }
+        }
+        if parked {
+            window.clearHiddenInCornerStateWithoutApplyingFrame()
         }
         window.bind(to: macosScratchpadWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
         hiddenWindowIds.insert(window.windowId)
@@ -134,6 +155,14 @@ final class ScratchpadManager {
             focusNonScratchpadWindow()
         }
         return true
+    }
+
+    /// `scratchpad move`: clears any exclusion, records the window as an explicit member and hides it.
+    @discardableResult
+    func moveToScratchpad(_ window: Window, origin: ScratchpadOrigin, event: String = "scratchpad.moved") async -> Bool {
+        excludedWindowIds.remove(window.windowId)
+        explicitMemberIds.insert(window.windowId)
+        return await hideMember(window, origin: origin, event: event)
     }
 
     /// The corner where a hidden window can be parked while overlapping the fewest monitors.
@@ -215,12 +244,14 @@ final class ScratchpadManager {
         let setupKey = currentSetupKey()
         let monitor: MonitorInfo = rect.center.monitorApproximation
         windowPositions[window.windowId, default: [:]][setupKey] = rect
-        store.remember(
-            rect,
-            bundleId: window.app.rawAppBundleId ?? "",
-            monitor: monitor,
-            setupKey: setupKey,
-        )
+        if let bundleId = window.app.rawAppBundleId {
+            store.remember(
+                rect,
+                bundleId: bundleId,
+                monitor: monitor,
+                setupKey: setupKey,
+            )
+        }
     }
 
     /// Records a user-originated frame change (mouse manipulation end, explicit move/resize command)
@@ -319,7 +350,7 @@ final class ScratchpadManager {
             .compactMap { Window.get(byId: $0) }
             .compactMap(persistedScratchpadWindow)
         let memberWindows = allKnownWindows()
-            .filter(isMember)
+            .filter { isMember($0) && !isHidden($0) }
             .sorted { $0.windowId.rawId < $1.windowId.rawId }
             .compactMap(persistedScratchpadWindow)
         return PersistedScratchpad(
@@ -442,9 +473,7 @@ final class ScratchpadManager {
             return false
         }
         guard let bundleId = nativeFocused.app.rawAppBundleId else { return false }
-        if let visible = mostRecentShownMember(forApp: bundleId)
-            ?? appWindows(bundleId: bundleId).first(where: { !isHidden($0) })
-        {
+        if let visible = mostRecentShownMember(forApp: bundleId) ?? firstVisibleWorkspaceWindow(forApp: bundleId) {
             _ = visible.focusWindow()
             visible.nativeFocus()
             return true
@@ -489,7 +518,7 @@ final class ScratchpadManager {
     ) -> Rect {
         let visibleRect = monitor.visibleRect
         if let rect = windowPositions[window.windowId]?[setupKey] {
-            return clampedRect(rect, into: visibleRect)
+            return carriedPerWindowRect(rect, onto: monitor)
         }
         if let saved = store.saved(bundleId: bundleId, setupKey: setupKey, monitorTopLeft: monitor.rect.topLeftCorner) {
             return clampedRect(saved.rect, into: visibleRect)
@@ -497,7 +526,8 @@ final class ScratchpadManager {
         if let fallback = store.fallback(bundleId: bundleId, setupKey: setupKey, excludingMonitorTopLeft: monitor.rect.topLeftCorner) {
             return clampedRect(carriedRect(fallback, onto: visibleRect), into: visibleRect)
         }
-        if let currentRect = currentRect ?? currentAxRectForShow(window) {
+        // A hidden window's AX rect is its parking rect, never its position.
+        if !isHidden(window), let currentRect = currentRect ?? currentAxRectForShow(window) {
             return clampedRect(currentRect, into: visibleRect)
         }
         let size = window.lastFloatingSize ?? visibleRect.size
@@ -507,14 +537,31 @@ final class ScratchpadManager {
         )
     }
 
+    /// A per-window position for the current setup. When it was last seen on another monitor of
+    /// the setup, carry its relative position over to `monitor` and clamp. Never rewrites the entry.
+    private func carriedPerWindowRect(_ rect: Rect, onto monitor: MonitorInfo) -> Rect {
+        let sourceMonitor = rect.center.monitorApproximation
+        if sourceMonitor.rect.topLeftCorner == monitor.rect.topLeftCorner {
+            return clampedRect(rect, into: monitor.visibleRect)
+        }
+        let targetTopLeft = restoreFloatingWindowTopLeft(
+            proportionalPosition: floatingWindowProportionalPosition(of: rect.topLeftCorner, in: sourceMonitor.rect),
+            in: monitor.visibleRect,
+            windowSize: rect.size,
+        )
+        return clampedRect(
+            Rect(topLeftX: targetTopLeft.x, topLeftY: targetTopLeft.y, width: rect.width, height: rect.height),
+            into: monitor.visibleRect,
+        )
+    }
+
     /// Binds a member window floating into the focused workspace, unparks it at its remembered rect
     /// on the focused monitor and focuses it.
     func showMember(_ window: Window, origin: ScratchpadOrigin, event: String = "scratchpad.shown") async {
         let workspace = globalFocus.workspace
         let monitor = workspace.workspaceMonitorInfo
-        let currentRect = try? await window.getAxRect(.cancellable)
+        let currentRect = isHidden(window) ? nil : try? await window.getAxRect(.cancellable)
         window.bindAsFloatingWindow(to: workspace)
-        hiddenWindowIds.remove(window.windowId)
         let target = targetRectForShow(
             window: window,
             bundleId: window.app.rawAppBundleId ?? "",
@@ -522,6 +569,7 @@ final class ScratchpadManager {
             setupKey: currentSetupKey(),
             currentRect: currentRect,
         )
+        hiddenWindowIds.remove(window.windowId)
         unparkWindow(window, to: target, on: monitor)
         noteFocusedMember(window)
         telemetryLog(event, payload: scratchpadTelemetryPayload(
@@ -647,7 +695,9 @@ final class ScratchpadManager {
                 count += 1
             }
         }
-        focusNonScratchpadWindow()
+        if count > 0 {
+            focusNonScratchpadWindow()
+        }
         return count
     }
 

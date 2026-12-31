@@ -43,9 +43,7 @@ struct ScratchpadCommand: Command {
         guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
         guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
         guard window.isFloating else { return .fail(io.err("scratchpad: window is not floating")) }
-        manager.excludedWindowIds.remove(window.windowId)
-        manager.explicitMemberIds.insert(window.windowId)
-        _ = await manager.hideMember(window, origin: origin, event: "scratchpad.moved")
+        _ = await manager.moveToScratchpad(window, origin: origin, event: "scratchpad.moved")
         return .succ
     }
 

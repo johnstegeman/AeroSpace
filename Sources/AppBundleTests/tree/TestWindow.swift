@@ -58,6 +58,11 @@ final class TestWindow: Window, CustomStringConvertible {
 
     override var isHiddenInCorner: Bool { isHiddenInCornerForTests }
 
+    @MainActor
+    override func clearHiddenInCornerStateWithoutApplyingFrame() {
+        isHiddenInCornerForTests = false
+    }
+
     func setRectForTest(_ rect: Rect) {
         _rect = rect
     }

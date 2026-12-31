@@ -50,7 +50,8 @@ import XCTest
         XCTAssertEqual(decoded.scratchpad.hiddenWindows.map(\.id), [idA, idB])
         XCTAssertEqual(decoded.scratchpad.hiddenWindows.first?.positions[setupKey]?.rect, rectA)
         XCTAssertEqual(decoded.scratchpad.hiddenWindows.last?.positions[setupKey]?.rect, rectB)
-        XCTAssertEqual(Set(decoded.scratchpad.memberWindows.map(\.id)), [idA, idB])
+        // Hidden members are only in hiddenWindows: memberWindows must not duplicate them.
+        XCTAssertTrue(decoded.scratchpad.memberWindows.isEmpty)
         XCTAssertEqual(Set(decoded.scratchpad.explicitMemberIds), [idA, idB])
 
         // Simulate a restart: forget in-memory state and rebind the windows as ordinary floating windows.
@@ -73,6 +74,38 @@ import XCTest
             )
             XCTAssertEqual(manager.windowPositions[window.windowId]?[setupKey], rect)
         }
+    }
+
+    func testPersistedMemberWindowsExcludeHiddenMembersAndRestoreBoth() async throws {
+        let ws = globalFocus.workspace
+        let textEdit = TestApp(bundleId: textEditBundleId)
+        let visibleRect = Rect(topLeftX: 500, topLeftY: 200, width: 400, height: 300)
+        let hiddenRect = Rect(topLeftX: 100, topLeftY: 100, width: 400, height: 300)
+        let visible = TestWindow.new(id: 1, parent: ws.floatingWindowsContainer, app: textEdit, rect: visibleRect)
+        let hidden = TestWindow.new(id: 2, parent: ws.floatingWindowsContainer, app: textEdit, rect: hiddenRect)
+        defer { for w in [visible, hidden] where w.isBound { w.unbindFromParent() } }
+        let manager = ScratchpadManager.shared
+        manager.explicitMemberIds.formUnion([visible.windowId, hidden.windowId])
+        manager.recordUserMove(of: visible, rect: visibleRect)
+        let hid = await manager.hideMember(hidden, origin: .cli, event: "scratchpad.moved")
+        XCTAssertTrue(hid)
+        let setupKey = manager.currentSetupKey()
+        let visibleId = try XCTUnwrap(PersistedWindowId(visible))
+        let hiddenId = try XCTUnwrap(PersistedWindowId(hidden))
+
+        let world = PersistedWorld(isDie: false)
+        XCTAssertEqual(world.scratchpad.hiddenWindows.map(\.id), [hiddenId])
+        XCTAssertEqual(world.scratchpad.memberWindows.map(\.id), [visibleId])
+
+        // Simulate a restart: forget in-memory state and rebind the hidden window as floating.
+        manager.resetForTests()
+        hidden.bindAsFloatingWindow(to: ws)
+        try await world.restore()
+
+        XCTAssertEqual(manager.windowPositions[visible.windowId]?[setupKey], visibleRect)
+        XCTAssertEqual(manager.windowPositions[hidden.windowId]?[setupKey], hiddenRect)
+        XCTAssertFalse(manager.isHidden(visible))
+        XCTAssertTrue(manager.isHidden(hidden))
     }
 
     func testPersistEverySetupPositions() async throws {

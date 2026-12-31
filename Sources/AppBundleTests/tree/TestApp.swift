@@ -11,7 +11,7 @@ final class TestApp: AbstractApp {
     @MainActor
     static let shared = TestApp()
 
-    init(bundleId: String = "bobko.AeroSpace.test-app") {
+    init(bundleId: String? = "bobko.AeroSpace.test-app") {
         self.pid = 0
         self.rawAppBundleId = bundleId
         self.name = rawAppBundleId

@@ -185,4 +185,69 @@ import XCTest
         let r9 = await runScratchpad("scratchpad remove")
         XCTAssertNotEqual(r9.rawValue, 0)
     }
+
+    func testHideAllOnNonFocusedWorkspaceDoesNotCaptureParkingRect() async throws {
+        config.scratchpad.appIds = [slackBundleId]
+        let focusedWs = Workspace.getOrCreate(byName: "focused-hideall")
+        let otherWs = Workspace.getOrCreate(byName: "other-hideall")
+        XCTAssertTrue(focusedWs.focusWorkspace())
+        let slack = TestApp(bundleId: slackBundleId)
+        let originalRect = Rect(topLeftX: 200, topLeftY: 150, width: 600, height: 400)
+        let cornerRect = Rect(topLeftX: 3439, topLeftY: 1439, width: 600, height: 400)
+        let w = TestWindow.new(id: 1, parent: otherWs.floatingWindowsContainer, app: slack, rect: originalRect)
+        defer { if w.isBound { w.unbindFromParent() } }
+        let manager = ScratchpadManager.shared
+        let setupKey = manager.currentSetupKey()
+        manager.recordUserMove(of: w, rect: originalRect)
+        let monitorKey = FakeMonitor.ultrawide.rect.topLeftCorner
+        let storedBefore = try XCTUnwrap(manager.store.saved(
+            bundleId: slackBundleId,
+            setupKey: setupKey,
+            monitorTopLeft: monitorKey,
+        ))
+        XCTAssertEqual(storedBefore.rect, originalRect)
+
+        // layoutWorkspaces() parks windows of invisible workspaces at the hideInCorner corner.
+        w.setRectForTest(cornerRect)
+        w.isHiddenInCornerForTests = true
+        w.lastFloatingSize = originalRect.size
+
+        let hideResult = await runScratchpad("scratchpad hide --all")
+
+        XCTAssertEqual(hideResult.rawValue, 0)
+        XCTAssertTrue(manager.isHidden(w))
+        XCTAssertFalse(w.isHiddenInCorner)
+        // The corner rect was not captured as the position; the remembered entries are untouched.
+        XCTAssertEqual(manager.windowPositions[w.windowId]?[setupKey], originalRect)
+        XCTAssertEqual(
+            manager.store.saved(bundleId: slackBundleId, setupKey: setupKey, monitorTopLeft: monitorKey),
+            storedBefore,
+        )
+
+        let showResult = await runScratchpad("scratchpad show \(slackBundleId)")
+
+        XCTAssertEqual(showResult.rawValue, 0)
+        XCTAssertFalse(manager.isHidden(w))
+        let frame = try await w.getAxRect(.cancellable)
+        XCTAssertEqual(frame, originalRect)
+        XCTAssertEqual(
+            manager.store.saved(bundleId: slackBundleId, setupKey: setupKey, monitorTopLeft: monitorKey),
+            storedBefore,
+        )
+    }
+
+    func testHideAllWithNothingShownDoesNotMoveFocus() async throws {
+        config.scratchpad.appIds = [slackBundleId]
+        let emptyWs = Workspace.getOrCreate(byName: "empty-hide-all")
+        XCTAssertTrue(emptyWs.focusWorkspace())
+        XCTAssertNil(globalFocus.windowOrNil)
+        let manager = ScratchpadManager.shared
+        var finderCalled = false
+        manager.activateFinderForTests = { finderCalled = true }
+
+        let result = await runScratchpad("scratchpad hide --all")
+
+        XCTAssertEqual(result.rawValue, 0)
+        XCTAssertFalse(finderCalled)
+    }
 }

@@ -204,4 +204,71 @@ import XCTest
         XCTAssertEqual(after.rect, savedRect)
         XCTAssertNil(store.saved(bundleId: slackBundleId, setupKey: laptopKey, monitorTopLeft: laptop.rect.topLeftCorner))
     }
+
+    func testPerWindowPositionCarriesOverAcrossMonitorsOfTheSetup() async throws {
+        config.scratchpad.appIds = [slackBundleId]
+        let ultrawide = FakeMonitor(width: 3440, height: 1440, topLeftX: 0, topLeftY: 0, name: "Ultra", monitorAppKitNsScreenScreensId: 1, isMain: true)
+        let laptop = FakeMonitor(width: 1920, height: 1080, topLeftX: 3440, topLeftY: 0, name: "Laptop", monitorAppKitNsScreenScreensId: 2)
+        setTestMonitorsOverride([ultrawide, laptop])
+        let ws = globalFocus.workspace
+        XCTAssertTrue(laptop.setVisibleWorkspace(ws))
+        XCTAssertTrue(ws.focusWorkspace())
+        XCTAssertEqual(ws.workspaceMonitorInfo.rect.topLeftCorner, laptop.rect.topLeftCorner)
+
+        let manager = ScratchpadManager.shared
+        let slack = TestApp(bundleId: slackBundleId)
+        // Centered on the ultrawide: relative (0.5, 0.25) of the ultrawide rect.
+        let ultraRect = Rect(topLeftX: 1720, topLeftY: 360, width: 800, height: 600)
+        let w = TestWindow.new(id: 1, parent: ws.floatingWindowsContainer, app: slack, rect: ultraRect)
+        defer { if w.isBound { w.unbindFromParent() } }
+        let setupKey = manager.currentSetupKey()
+        XCTAssertEqual(setupKey, ScratchpadStore.setupKey(monitors: [ultrawide, laptop]))
+
+        let hid = await manager.hideMember(w, origin: .cli, event: "scratchpad.moved")
+        XCTAssertTrue(hid)
+        XCTAssertEqual(manager.windowPositions[w.windowId]?[setupKey], ultraRect)
+
+        // Shown on the focused laptop monitor: carried over relative to the ultrawide and clamped.
+        let shown = await runScratchpad("scratchpad show \(slackBundleId)")
+
+        XCTAssertEqual(shown.rawValue, 0)
+        let frame = try await w.getAxRect(.cancellable)
+        XCTAssertEqual(frame, Rect(topLeftX: 4400, topLeftY: 270, width: 800, height: 600))
+        XCTAssertTrue(rectIsInside(try XCTUnwrap(frame), laptop.visibleRect))
+        // Never rewrite the saved entry.
+        XCTAssertEqual(manager.windowPositions[w.windowId]?[setupKey], ultraRect)
+        XCTAssertEqual(
+            manager.store.saved(bundleId: slackBundleId, setupKey: setupKey, monitorTopLeft: ultrawide.rect.topLeftCorner)?.rect,
+            ultraRect,
+        )
+        XCTAssertNil(manager.store.saved(bundleId: slackBundleId, setupKey: setupKey, monitorTopLeft: laptop.rect.topLeftCorner))
+    }
+
+    func testShowHiddenWindowWithoutSavedPositionIgnoresParkRect() async throws {
+        config.scratchpad.appIds = [slackBundleId]
+        let manager = ScratchpadManager.shared
+        let slack = TestApp(bundleId: slackBundleId)
+        let monitor = FakeMonitor.ultrawide
+        let parkedRect = Rect(
+            topLeftX: monitor.visibleRect.maxX - 400,
+            topLeftY: monitor.visibleRect.maxY - 300,
+            width: 400,
+            height: 300,
+        )
+        let w = TestWindow.new(id: 1, parent: macosScratchpadWindowsContainer, app: slack, rect: parkedRect)
+        defer { if w.isBound { w.unbindFromParent() } }
+        w.lastFloatingSize = CGSize(width: 400, height: 300)
+        manager.hiddenWindowIds.insert(w.windowId)
+
+        let result = await runScratchpad("scratchpad show \(slackBundleId)")
+
+        XCTAssertEqual(result.rawValue, 0)
+        XCTAssertFalse(manager.isHidden(w))
+        let frame = try await w.getAxRect(.cancellable)
+        XCTAssertEqual(
+            frame,
+            Rect(topLeftX: monitor.visibleRect.minX, topLeftY: monitor.visibleRect.minY, width: 400, height: 300),
+        )
+        XCTAssertNil(manager.windowPositions[w.windowId])
+    }
 }
