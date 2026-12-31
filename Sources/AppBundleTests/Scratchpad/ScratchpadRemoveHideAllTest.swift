@@ -131,6 +131,8 @@ import XCTest
         let manager = ScratchpadManager.shared
         let hidGranola = await manager.hideMember(granolaWindow, origin: .cli, event: "scratchpad.moved")
         XCTAssertTrue(hidGranola)
+        // hideMember records the visible rect's size as lastFloatingSize for later fallbacks.
+        XCTAssertEqual(granolaWindow.lastFloatingSize, CGSize(width: 300, height: 200))
         manager.explicitMemberIds.insert(textEditWindow.windowId)
         XCTAssertTrue(slackWindow.focusWindow())
 

@@ -29,7 +29,7 @@ struct LayoutCommand: Command {
                          .macosHiddenAppsWindowsContainer,
                          .macosMinimizedWindowsContainer,
                          .macosScratchpadWindowsContainer:
-                        let msg = "Can't change layout for macOS minimized, fullscreen windows or windows or hidden apps. " +
+                        let msg = "Can't change layout for macOS minimized, fullscreen, hidden-app or scratchpad windows. " +
                             "This behavior is subject to change"
                         return .fail(io.err(msg))
                     case nil, .macosPopupWindowsContainer:

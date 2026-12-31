@@ -137,8 +137,13 @@ import XCTest
         let ws2 = Workspace.getOrCreate(byName: "2")
         let ws1 = Workspace.getOrCreate(byName: "1")
         let originalRect = Rect(topLeftX: 500, topLeftY: 400, width: 600, height: 400)
-        let slackWindow = TestWindow.new(id: 1, parent: ws2.floatingWindowsContainer, app: slack, rect: originalRect)
+        // layoutWorkspaces() parks a window on a non-visible workspace at the hideInCorner corner, so its
+        // AX rect is the parking rect and must not be reused as its position.
+        let cornerRect = Rect(topLeftX: 3439, topLeftY: 1439, width: 600, height: 400)
+        let slackWindow = TestWindow.new(id: 1, parent: ws2.floatingWindowsContainer, app: slack, rect: cornerRect)
         defer { if slackWindow.isBound { slackWindow.unbindFromParent() } }
+        slackWindow.isHiddenInCornerForTests = true
+        slackWindow.lastFloatingSize = originalRect.size
         XCTAssertTrue(ws1.focusWorkspace())
         XCTAssertNil(globalFocus.windowOrNil)
 
@@ -147,8 +152,16 @@ import XCTest
         XCTAssertTrue(slackWindow.nodeWorkspace === ws1)
         XCTAssertEqual(globalFocus.workspace.name, "1")
         let frame = try await slackWindow.getAxRect(.cancellable)
-        XCTAssertEqual(frame, originalRect)
-        XCTAssertTrue(rectIsInside(originalRect, FakeMonitor.ultrawide.visibleRect))
+        let monitor = FakeMonitor.ultrawide
+        let expected = Rect(
+            topLeftX: monitor.visibleRect.minX,
+            topLeftY: monitor.visibleRect.minY,
+            width: 600,
+            height: 400,
+        )
+        XCTAssertEqual(frame, expected) // lastFloatingSize fallback, not the parking rect
+        XCTAssertTrue(rectIsInside(expected, monitor.visibleRect))
+        XCTAssertNil(ScratchpadManager.shared.windowPositions[slackWindow.windowId])
     }
 
     func testShowingOneAppLeavesOtherAppHidden() async throws {
@@ -270,5 +283,24 @@ import XCTest
             Rect(topLeftX: monitor.visibleRect.minX, topLeftY: monitor.visibleRect.minY, width: 400, height: 300),
         )
         XCTAssertNil(manager.windowPositions[w.windowId])
+    }
+
+    func testParkHiddenWindowFallsBackToMonitorVisibleSize() async throws {
+        let ws = globalFocus.workspace
+        let w = TestWindow.new(id: 1, parent: ws.floatingWindowsContainer, rect: Rect(topLeftX: 10, topLeftY: 10, width: 100, height: 100))
+        defer { if w.isBound { w.unbindFromParent() } }
+        w.lastFloatingSize = nil
+        let monitor = FakeMonitor.ultrawide
+        let manager = ScratchpadManager.shared
+
+        manager.parkHiddenWindow(w, on: monitor, monitors: [monitor], size: nil)
+
+        let rawFrame = try await w.getAxRect(.cancellable)
+        let frame = try XCTUnwrap(rawFrame)
+        XCTAssertEqual(
+            frame.topLeftCorner,
+            manager.parkOrigin(for: w, monitor: monitor, monitors: [monitor], size: monitor.visibleRect.size),
+        )
+        XCTAssertEqual(frame.size, monitor.visibleRect.size)
     }
 }

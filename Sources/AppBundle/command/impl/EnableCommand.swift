@@ -30,9 +30,10 @@ struct EnableCommand: Command {
                     window.lastFloatingSize = (try? await window.getAxSize(.nonCancellable)) ?? window.lastFloatingSize
                 }
             }
-            await activateMode_nonCancellable(mainModeId)
             // Re-enabling brings hidden scratchpad windows back into the hidden container, parked off-screen.
+            // Do this BEFORE the mode activation so the refresh cycle cannot lay out still-unparked windows.
             ScratchpadManager.shared.reparkHiddenAfterEnable()
+            await activateMode_nonCancellable(mainModeId)
         } else {
             // Disabling only unhides hidden scratchpad windows for display; hidden state and positions are kept.
             ScratchpadManager.shared.unhideAllForDisplay()

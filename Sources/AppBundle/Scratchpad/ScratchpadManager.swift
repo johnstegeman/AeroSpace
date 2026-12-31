@@ -7,14 +7,11 @@ enum ScratchpadOrigin: String, Sendable {
 }
 
 func scratchpadTelemetryPayload(appBundleId: String?, windowId: OpaqueWindowId, origin: ScratchpadOrigin) -> [String: TelemetryValue] {
-    var payload: [String: TelemetryValue] = [
+    [
+        "appBundleId": .string(appBundleId ?? ""),
         "windowId": .int(Int(windowId.rawId)),
         "origin": .string(origin.rawValue),
     ]
-    if let appBundleId {
-        payload["appBundleId"] = .string(appBundleId)
-    }
-    return payload
 }
 
 /// Scratchpad membership and per-window position model. Hidden windows live in the single global
@@ -60,6 +57,12 @@ final class ScratchpadManager {
 
     func isHidden(_ window: Window) -> Bool {
         hiddenWindowIds.contains(window.windowId) || window.parent === macosScratchpadWindowsContainer
+    }
+
+    /// True when the window is really on screen where its AX rect is a position: not scratchpad-hidden,
+    /// not parked at the hideInCorner corner, and on a visible workspace. Otherwise the AX rect is park garbage.
+    private func hasReliableOnScreenRect(_ window: Window) -> Bool {
+        !isHidden(window) && !window.isHiddenInCorner && window.nodeWorkspace?.isVisible == true
     }
 
     func isListedApp(_ bundleId: String?) -> Bool {
@@ -130,6 +133,7 @@ final class ScratchpadManager {
         let setupKey = currentSetupKey()
         if let rect {
             windowPositions[window.windowId, default: [:]][setupKey] = rect
+            window.lastFloatingSize = rect.size
             if let bundleId = window.app.rawAppBundleId {
                 store.remember(
                     rect,
@@ -158,8 +162,10 @@ final class ScratchpadManager {
     }
 
     /// `scratchpad move`: clears any exclusion, records the window as an explicit member and hides it.
+    /// Guard-first: a tiled or already hidden window is left untouched (no membership mutation).
     @discardableResult
     func moveToScratchpad(_ window: Window, origin: ScratchpadOrigin, event: String = "scratchpad.moved") async -> Bool {
+        guard window.isFloating, !isHidden(window) else { return false }
         excludedWindowIds.remove(window.windowId)
         explicitMemberIds.insert(window.windowId)
         return await hideMember(window, origin: origin, event: event)
@@ -202,7 +208,8 @@ final class ScratchpadManager {
     }
 
     func parkHiddenWindow(_ window: Window, on monitor: MonitorInfo, monitors: [MonitorInfo], size: CGSize?) {
-        guard let size = size ?? window.lastFloatingSize else { return }
+        // Always park: fall back to lastFloatingSize, then to the monitor's visible size.
+        let size = size ?? window.lastFloatingSize ?? monitor.visibleRect.size
         window.setAxFrame(parkOrigin(for: window, monitor: monitor, monitors: monitors, size: size), size)
     }
 
@@ -220,8 +227,9 @@ final class ScratchpadManager {
     /// leaving it as the hidden window id means a lagging native focus is not a "change", and
     /// `updateFocusCache` records the new window (or nil) once macOS actually switches.
     func focusNonScratchpadWindow() {
-        if let candidate = globalFocus.workspace.mostRecentWindowRecursive?.takeIf({ !isHidden($0) }) {
-            _ = candidate.focusWindow()
+        if let candidate = globalFocus.workspace.mostRecentWindowRecursive?.takeIf({ !isHidden($0) }),
+           candidate.focusWindow()
+        {
             candidate.nativeFocus()
         } else if let activateFinderForTests {
             activateFinderForTests()
@@ -271,11 +279,13 @@ final class ScratchpadManager {
     /// Only members on a visible workspace and not hidden in a corner are considered.
     func captureUserMoves_nonCancellable() async {
         guard lastSetupKey == currentSetupKey() else { return }
-        // Coalesce the per-window store writes of this pass into a single JSON write.
+        // Coalesce the per-window store writes of this pass into a single JSON write. Reentrant: a
+        // concurrent nested capture restores the outer deferral and only the outer pass flushes.
+        let wasSaveDeferred = store.isSaveDeferred
         store.isSaveDeferred = true
         defer {
-            store.isSaveDeferred = false
-            store.flush()
+            store.isSaveDeferred = wasSaveDeferred
+            if !wasSaveDeferred { store.flush() }
         }
         for window in allKnownWindows() {
             let eligible = isMember(window) && !isHidden(window) &&
@@ -508,7 +518,7 @@ final class ScratchpadManager {
 
     /// The rect to restore a member window to when showing it on `monitor`.
     /// Precedence: per-window position for this setup, saved per-app entry for this monitor,
-    /// carried-over per-app fallback, and finally the window's current frame. Never writes the store.
+    /// carried-over per-app fallback, and finally the window's current on-screen frame. Never writes the store.
     func targetRectForShow(
         window: Window,
         bundleId: String,
@@ -526,8 +536,8 @@ final class ScratchpadManager {
         if let fallback = store.fallback(bundleId: bundleId, setupKey: setupKey, excludingMonitorTopLeft: monitor.rect.topLeftCorner) {
             return clampedRect(carriedRect(fallback, onto: visibleRect), into: visibleRect)
         }
-        // A hidden window's AX rect is its parking rect, never its position.
-        if !isHidden(window), let currentRect = currentRect ?? currentAxRectForShow(window) {
+        // A hidden, corner-parked or off-workspace window's AX rect is its parking rect, never its position.
+        if hasReliableOnScreenRect(window), let currentRect = currentRect ?? currentAxRectForShow(window) {
             return clampedRect(currentRect, into: visibleRect)
         }
         let size = window.lastFloatingSize ?? visibleRect.size
@@ -587,7 +597,9 @@ final class ScratchpadManager {
         let workspace = globalFocus.workspace
         if window.nodeWorkspace !== workspace {
             let monitor = workspace.workspaceMonitorInfo
-            let currentRect = try? await window.getAxRect(.cancellable)
+            // A member parked at the hideInCorner corner (e.g. on a workspace that is not visible) has a
+            // parking rect as its AX rect: never treat that as its position, fall back to lastFloatingSize.
+            let currentRect: Rect? = hasReliableOnScreenRect(window) ? (try? await window.getAxRect(.cancellable)) : nil
             window.bindAsFloatingWindow(to: workspace)
             hiddenWindowIds.remove(window.windowId)
             let target = targetRectForShow(
@@ -669,9 +681,9 @@ final class ScratchpadManager {
     /// `scratchpad remove`: a hidden member is shown first into the focused workspace at its
     /// remembered rect. The explicit flag is cleared, and a listed app's window becomes excluded
     /// for its window lifetime. A visible window stays floating where it is.
-    func removeFromScratchpad(_ window: Window) async {
+    func removeFromScratchpad(_ window: Window, origin: ScratchpadOrigin) async {
         if isHidden(window) {
-            await showMember(window, origin: .cli, event: "scratchpad.shown")
+            await showMember(window, origin: origin, event: "scratchpad.shown")
         }
         explicitMemberIds.remove(window.windowId)
         excludedWindowIds.remove(window.windowId)

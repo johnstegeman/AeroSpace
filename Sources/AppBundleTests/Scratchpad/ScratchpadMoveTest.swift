@@ -83,6 +83,10 @@ import XCTest
         XCTAssertEqual(p["appBundleId"], .string("com.tinyspeck.slackmacgap"))
         XCTAssertEqual(p["origin"], .string("hotkey"))
         XCTAssertEqual(p["windowId"], .int(7))
+        let noBundleId = scratchpadTelemetryPayload(appBundleId: nil, windowId: 8, origin: .cli)
+        XCTAssertEqual(noBundleId["appBundleId"], .string("")) // key is always present
+        XCTAssertEqual(noBundleId["origin"], .string("cli"))
+        XCTAssertEqual(noBundleId["windowId"], .int(8))
     }
 
     func testOptimalHideCornerPicksTheSideAwayFromAnotherMonitor() {

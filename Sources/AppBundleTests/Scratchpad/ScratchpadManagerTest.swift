@@ -14,7 +14,6 @@ import Testing
         testParseSingleCommandSucc("scratchpad hide --all", ScratchpadCmdArgs(rawArgs: []).with(\.action, .initialized(.hide)).with(\.all, true))
         testParseSingleCommandSucc("scratchpad remove", ScratchpadCmdArgs(rawArgs: []).with(\.action, .initialized(.remove)))
         testParseCommandFail("scratchpad toggle", msg: "ERROR: Argument '<bundle-id>' is mandatory", exitCode: 2)
-        testParseCommandFail("scratchpad toggle", msg: "ERROR: Argument '<bundle-id>' is mandatory", exitCode: 2)
         testParseCommandFail("scratchpad hide", msg: "ERROR: hide requires --all", exitCode: 2)
 
         testParseSingleCommandSucc("scratchpad show com.example.app", ScratchpadCmdArgs(rawArgs: []).with(\.action, .initialized(.show)).with(\.appId, "com.example.app"))

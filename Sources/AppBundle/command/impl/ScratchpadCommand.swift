@@ -70,7 +70,8 @@ struct ScratchpadCommand: Command {
     private func remove(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
         guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
         guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
-        await ScratchpadManager.shared.removeFromScratchpad(window)
+        let manager = ScratchpadManager.shared
+        await manager.removeFromScratchpad(window, origin: manager.resolvedOrigin(env))
         return .succ
     }
 
