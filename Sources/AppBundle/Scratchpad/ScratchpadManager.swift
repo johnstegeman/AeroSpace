@@ -358,7 +358,10 @@ final class ScratchpadManager {
         }
         explicitMemberIds.remove(window.windowId)
         excludedWindowIds.remove(window.windowId)
-        if isListedApp(window.app.rawAppBundleId) {
+        // Only floating windows can be members: a tiled window is never tagged excluded, so it can
+        // still become a member if the user later floats it. A hidden window was shown above and is
+        // floating by now.
+        if window.isFloating, isListedApp(window.app.rawAppBundleId) {
             excludedWindowIds.insert(window.windowId)
         }
         memberFocusRecency.removeAll { $0 == window.windowId }

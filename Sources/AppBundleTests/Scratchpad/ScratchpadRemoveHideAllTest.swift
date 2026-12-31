@@ -159,6 +159,27 @@ import XCTest
         XCTAssertFalse(rectIsInside(try XCTUnwrap(textEditParked), monitor.visibleRect))
     }
 
+    func testRemoveTiledListedWindowDoesNotExcludeIt() async throws {
+        config.scratchpad.appIds = [slackBundleId]
+        let ws = globalFocus.workspace
+        let slack = TestApp(bundleId: slackBundleId)
+        let tiled = TestWindow.new(id: 1, parent: ws.rootTilingContainer, app: slack, rect: Rect(topLeftX: 0, topLeftY: 0, width: 400, height: 300))
+        defer { if tiled.isBound { tiled.unbindFromParent() } }
+        let manager = ScratchpadManager.shared
+
+        XCTAssertTrue(tiled.focusWindow())
+        let result = await runScratchpad("scratchpad remove")
+        XCTAssertEqual(result.rawValue, 0)
+        XCTAssertFalse(manager.excludedWindowIds.contains(tiled.windowId))
+        XCTAssertFalse(manager.isHidden(tiled))
+        XCTAssertTrue(tiled.parent is TilingContainer)
+
+        // Floating the window later makes it a normal listed-app member.
+        tiled.bindAsFloatingWindow(to: ws)
+        XCTAssertTrue(manager.isMember(tiled))
+        XCTAssertTrue(manager.actableMembers(forApp: slackBundleId).contains(tiled))
+    }
+
     func testRemoveFailsWithNoFocusedWindow() async throws {
         config.scratchpad.appIds = []
         let r9 = await runScratchpad("scratchpad remove")
