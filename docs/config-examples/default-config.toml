@@ -86,6 +86,16 @@ gaps.outer.right =      0
 #[floating]
 #    app-ids = ['com.apple.finder', 'com.raycast.macos']
 
+# Apps whose floating windows belong to the scratchpad. Their floating windows can be hidden with
+# the `scratchpad` commands and restored where you left them. Unlisted apps join via `scratchpad move`.
+#[scratchpad]
+#    apps = [
+#        'com.tinyspeck.slackmacgap',  # Slack
+#        'com.apple.MobileSMS',        # Messages
+#        'com.edisonmail.edisonmail',  # email
+#        'com.cron.electron',          # calendar
+#        'com.granola.app',            # Granola
+#    ]
 # Declarative app-to-zone defaults. These win over remembered zone history, but only when the
 # target zone exists in the active layout.
 #[zones.app-routing]

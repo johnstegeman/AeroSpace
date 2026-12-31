@@ -11,6 +11,15 @@ struct MoveCommand: Command {
         guard let currentWindow = target.windowOrNil else {
             return .fail(io.err(noWindowIsFocused))
         }
+        let result = await moveWindow(currentWindow, direction: direction, env: env, io: io)
+        if result == .succ {
+            await ScratchpadManager.shared.recordUserFrameChangeIfMember(currentWindow)
+        }
+        return result
+    }
+
+    @MainActor
+    private func moveWindow(_ currentWindow: Window, direction: CardinalDirection, env: CmdEnv, io: CmdIo) async -> BinaryExitCode {
         if await shouldFailBecauseFullscreen_nonCancellable(
             window: currentWindow,
             failIfFullscreen: args.failIfFullscreen,
@@ -38,7 +47,7 @@ struct MoveCommand: Command {
                 }
             case .floatingWindowsContainer: // floating window
                 return .fail(io.err("moving floating windows isn't yet supported")) // todo
-            case .macosMinimizedWindowsContainer, .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer:
+            case .macosMinimizedWindowsContainer, .macosScratchpadWindowsContainer, .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer:
                 return .fail(io.err(moveOutMacosUnconventionalWindow))
             case .macosPopupWindowsContainer:
                 return .fail(io.err(bugPrompt())) // Impossible
@@ -116,6 +125,7 @@ private let moveOutMacosUnconventionalWindow = "moving macOS fullscreen, minimiz
             // Impossible: tilingContainer's parent can only be a workspace or tilingContainer
             case .floatingWindowsContainer,
                  .macosMinimizedWindowsContainer,
+                 .macosScratchpadWindowsContainer,
                  .monitor,
                  .workspacesContainer,
                  .macosFullscreenWindowsContainer,

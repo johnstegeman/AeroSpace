@@ -5,18 +5,23 @@ import Security
 private let persistedWorldUrl = URL(filePath: "/tmp/\(aeroSpaceAppId)-\(unixUserName).world.json")
 
 struct PersistedWorld: AeroAny, Codable, Sendable {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     let version: Int
     let loginSessionId: SecuritySessionId?
     let isDie: Bool
     let monitors: [PersistedMonitor]
+    let scratchpad: PersistedScratchpad
 
     @MainActor init(isDie: Bool) {
         version = Self.currentVersion
         loginSessionId = currentLoginSessionId()
         self.isDie = isDie
         monitors = Monitor.all.map(PersistedMonitor.init)
+        // Built synchronously from ScratchpadManager's in-memory state only. No AX reads: quitting
+        // restores hidden windows on screen before saving the world, and those temporary frames must
+        // not leak into the persisted hidden positions.
+        scratchpad = ScratchpadManager.shared.makePersistedScratchpad()
     }
 }
 
@@ -78,6 +83,7 @@ struct PersistedContainer: Codable, Sendable {
                      .workspacesContainer,
                      .floatingWindowsContainer,
                      .macosMinimizedWindowsContainer,
+                     .macosScratchpadWindowsContainer,
                      .macosHiddenAppsWindowsContainer,
                      .macosFullscreenWindowsContainer,
                      .macosPopupWindowsContainer:
@@ -121,6 +127,35 @@ struct PersistedWindowId: Codable, Hashable, Sendable {
             ? Window.get(byId: OpaqueWindowId(UInt64(nativeId)))?.takeIf { $0.app.pid == pid }
             : Window.get(byNativeId: nativeId, pid: pid)
     }
+}
+
+struct PersistedRect: Codable, Sendable {
+    let topLeft: Point
+    let width: CGFloat
+    let height: CGFloat
+
+    init(_ rect: Rect) {
+        topLeft = rect.topLeftCorner
+        width = rect.width
+        height = rect.height
+    }
+
+    var rect: Rect {
+        Rect(topLeftX: topLeft.x, topLeftY: topLeft.y, width: width, height: height)
+    }
+}
+
+struct PersistedScratchpadWindow: Codable, Sendable {
+    let id: PersistedWindowId
+    /// setupKey -> position for EVERY screen setup the window has a remembered position for.
+    let positions: [String: PersistedRect]
+}
+
+struct PersistedScratchpad: Codable, Sendable {
+    let hiddenWindows: [PersistedScratchpadWindow]
+    let memberWindows: [PersistedScratchpadWindow]
+    let explicitMemberIds: [PersistedWindowId]
+    let excludedWindowIds: [PersistedWindowId]
 }
 
 @MainActor private func getWeightOrNil(_ node: TreeNode) -> CGFloat? {
@@ -206,6 +241,10 @@ extension PersistedWorld {
         for workspace in Workspace.all {
             workspace.ensureZoneContainers(for: workspace.workspaceMonitorInfo, force: true)
         }
+        // After the workspaces are restored and before focus is restored: hidden scratchpad
+        // windows are not part of any persisted workspace tree, so they are rebound to the global
+        // hidden container here.
+        await ScratchpadManager.shared.restorePersistedScratchpad(scratchpad)
         if focusedWindow?.focusWindow() != true {
             _ = focusedMonitor.visibleWorkspace.focusWorkspace()
         }

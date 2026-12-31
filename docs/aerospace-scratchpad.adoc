@@ -1,0 +1,43 @@
+= aerospace-scratchpad(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-scratchpad
+// tag::purpose[]
+:manpurpose: Hide and summon floating scratchpad windows of listed apps
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace scratchpad [-h|--help] move [<bundle-id>]
+aerospace scratchpad [-h|--help] show <bundle-id>
+aerospace scratchpad [-h|--help] toggle <bundle-id>
+aerospace scratchpad [-h|--help] summon <bundle-id>
+aerospace scratchpad [-h|--help] remove
+aerospace scratchpad [-h|--help] hide --all
+aerospace scratchpad [-h|--help] list
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+A scratchpad hides floating windows in one global container that is not a workspace: it never appears in `list-workspaces`, `exec-on-workspace-change`, focus history, or zone containers. There is no hidden workspace.
+
+Windows of apps listed under `[scratchpad] apps` in the config are members automatically. Other windows join the scratchpad only through `scratchpad move`. Tiled windows are never hidden or converted; `scratchpad move` on a tiled window fails and leaves the window untouched. Key bindings exist only in the user's config, never hard-coded in the app.
+
+`move [<bundle-id>]` hides the focused floating window (or the given app's member windows) and makes it a member.
+`show <bundle-id>` moves the app's hidden members into the focused workspace on the focused monitor and focuses one.
+`toggle <bundle-id>` shows hidden members if any are hidden, otherwise focuses a shown member, otherwise hides all members.
+`summon <bundle-id>` always shows, never hides.
+`list` prints one line per member: `<bundle-id> <window-id> <hidden|shown>`.
+`hide --all` hides every currently shown member and adds no new members.
+`remove` takes the focused window out of the scratchpad, leaving it visible where it is.
+
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+--all:: Hide every currently shown member. Only valid with `hide`.
+// end::body[]
+
+include::util/man-footer.adoc[]

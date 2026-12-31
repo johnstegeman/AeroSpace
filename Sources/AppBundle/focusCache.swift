@@ -1,6 +1,6 @@
 import Common
 
-@MainActor private var lastKnownNativeFocusedWindowId: OpaqueWindowId? = nil
+@MainActor var lastKnownNativeFocusedWindowId: OpaqueWindowId? = nil
 
 @MainActor
 func isNativeFocusedWindow(_ window: Window) -> Bool {
@@ -12,6 +12,11 @@ func isNativeFocusedWindow(_ window: Window) -> Bool {
 @MainActor
 func updateFocusCache(_ nativeFocused: Window?) {
     if nativeFocused?.parent is MacosPopupWindowsContainer {
+        return
+    }
+    // Scratchpad-hidden windows are never focused by AeroSpace. A lagging native focus on one must
+    // not be recorded as the native focused id; the post-refresh interception handles it instead.
+    if let nativeFocused, ScratchpadManager.shared.isHidden(nativeFocused) {
         return
     }
 

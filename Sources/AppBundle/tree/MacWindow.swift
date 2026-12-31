@@ -101,6 +101,7 @@ final class MacWindow: Window {
         if MacWindow.allWindowsMap.removeValue(forKey: windowId) == nil {
             return
         }
+        ScratchpadManager.shared.noteWindowClosed(self)
         if !skipClosedWindowsCache { cacheClosedWindowIfNeeded() }
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace
@@ -121,7 +122,8 @@ final class MacWindow: Window {
                      .workspace, // Workspace is invalid parent for windows
                      .monitor, // Monitor is invalid parent for windows
                      .workspacesContainer, // WorkspacesContainer is invalid parent for windows
-                     .macosMinimizedWindowsContainer: // Don't switch back on minimized windows destruction
+                     .macosMinimizedWindowsContainer, // Don't switch back on minimized windows destruction
+                     .macosScratchpadWindowsContainer: // Don't switch back on scratchpad windows destruction
                     break
             }
         }
@@ -207,7 +209,7 @@ final class MacWindow: Window {
                     setAxFrame(targetTopLeft, nil)
                 }
             case .macosNativeFullscreenWindow, .macosNativeHiddenAppWindow, .macosNativeMinimizedWindow,
-                 .macosPopupWindow, .tiling, .rootTilingContainer, .shimContainerRelation: break
+                 .macosPopupWindow, .macosScratchpadWindow, .tiling, .rootTilingContainer, .shimContainerRelation: break
         }
 
         self.prevUnhiddenProportionalPositionInsideWorkspaceRect = nil
@@ -217,12 +219,21 @@ final class MacWindow: Window {
         prevUnhiddenProportionalPositionInsideWorkspaceRect != nil
     }
 
+    /// Drops the remembered hide-in-corner proportional position without moving the window, so a
+    /// later `unhideFromCorner()` cannot override a frame written by the scratchpad.
+    @MainActor
+    override func clearHiddenInCornerStateWithoutApplyingFrame() {
+        prevUnhiddenProportionalPositionInsideWorkspaceRect = nil
+    }
+
     override func getAxSize(_ cm: CancellationMode) async throws -> CGSize? {
         try await macApp.getAxSize(windowId, cm)
     }
 
-    override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+    @MainActor override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
         macApp.setAxFrame(windowId, topLeft, size)
+        // Single choke point for AeroSpace-owned frame writes: never record them as user moves.
+        ScratchpadManager.shared.invalidateBaseline(for: windowId)
     }
 
     override func getAxRect(_ cm: CancellationMode) async throws -> Rect? {
@@ -286,6 +297,7 @@ private func unbindAndGetBindingDataForNewTilingWindow(
 func runOnWindowDetected(ifConventional window: Window) async {
     switch window.windowParentCases {
         case .tilingContainer, .floatingWindowsContainer, .macosMinimizedWindowsContainer,
+             .macosScratchpadWindowsContainer,
              .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer:
             let layout = global_layoutForNextDetectedWindow
             global_layoutForNextDetectedWindow = nil

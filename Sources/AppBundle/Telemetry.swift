@@ -1,7 +1,7 @@
 import Common
 import Foundation
 
-indirect enum TelemetryValue: Sendable {
+indirect enum TelemetryValue: Sendable, Equatable {
     case string(String)
     case int(Int)
     case double(Double)

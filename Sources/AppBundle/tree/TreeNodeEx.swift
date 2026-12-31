@@ -60,7 +60,7 @@ extension TreeNode {
                  .macosFullscreenWindowsContainer,
                  .macosHiddenAppsWindowsContainer,
                  .floatingWindowsContainer: parent?.nodeMonitorInfo
-            case .macosMinimizedWindowsContainer, .macosPopupWindowsContainer: nil
+            case .macosMinimizedWindowsContainer, .macosScratchpadWindowsContainer, .macosPopupWindowsContainer: nil
         }
     }
 
@@ -107,7 +107,7 @@ extension TreeNode {
         for node in parentsWithSelf {
             switch node.parent?.cases {
                 // stop searching. We didn't find it, or something went wrong
-                case .workspace, nil, .macosMinimizedWindowsContainer,
+                case .workspace, nil, .macosMinimizedWindowsContainer, .macosScratchpadWindowsContainer,
                      .floatingWindowsContainer,
                      .macosFullscreenWindowsContainer,
                      .macosHiddenAppsWindowsContainer,

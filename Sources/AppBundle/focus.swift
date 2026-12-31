@@ -138,6 +138,7 @@ extension Workspace {
         hasFocusedMonitorChanged = true
     }
     _lastKnownFocus = frozenFocus
+    ScratchpadManager.shared.noteFocusedMember(focus.windowOrNil)
 
     if onFocusChangedRecursionGuard { return }
     onFocusChangedRecursionGuard = true

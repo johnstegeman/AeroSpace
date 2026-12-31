@@ -22,7 +22,8 @@ open class Window: TreeNode, Hashable {
 
     @MainActor static func get(byId windowId: OpaqueWindowId) -> Window? { // todo make non optional
         isUnitTest
-            ? Workspace.all.flatMap { $0.allLeafWindowsRecursive }.first(where: { $0.windowId == windowId })
+            ? (Workspace.all.flatMap { $0.allLeafWindowsRecursive } + macosScratchpadWindowsContainer.children.filterIsInstance(of: Window.self))
+                .first(where: { $0.windowId == windowId })
             : MacWindow.allWindowsMap[windowId]
     }
 
@@ -49,11 +50,14 @@ open class Window: TreeNode, Hashable {
     }
 
     var isHiddenInCorner: Bool { die("Not implemented") }
+
+    /// Drops any remembered hide-in-corner state without moving the window.
+    @MainActor func clearHiddenInCornerStateWithoutApplyingFrame() {}
     @MainActor func nativeFocus() { die("Not implemented") }
     func getAxRect(_ cm: CancellationMode) async throws -> Rect? { die("Not implemented") }
     func getCenter(_ cm: CancellationMode) async throws -> Point? { try await getAxRect(cm)?.center }
 
-    func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
+    @MainActor func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
 }
 
 enum MacosWindowNativeState: Sendable {
@@ -80,6 +84,7 @@ extension Window {
             case .macosFullscreenWindowsContainer: false
             case .macosHiddenAppsWindowsContainer: false
             case .macosMinimizedWindowsContainer: false
+            case .macosScratchpadWindowsContainer: false
             case .macosPopupWindowsContainer: false
             case .tilingContainer: false
             case nil: false

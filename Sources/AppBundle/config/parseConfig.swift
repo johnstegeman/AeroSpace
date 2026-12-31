@@ -162,6 +162,7 @@ private let configParser: [String: any ParserProtocol<Config>] = [
     "monitor-profiles": Parser(\.monitorProfiles, parseMonitorProfilesArray),
     "on-monitor-changed": Parser(\.onMonitorChanged, parseOnMonitorChangedArray),
     "floating": Parser(\.floating, parseFloatingConfig),
+    "scratchpad": Parser(\.scratchpad, parseScratchpadConfig),
     "workspace-to-monitor-force-assignment": Parser(\.workspaceToMonitorForceAssignment, parseWorkspaceToMonitorAssignment),
     "on-window-detected": Parser(\.onWindowDetected, parseOnWindowDetectedArray),
 
@@ -534,6 +535,10 @@ private let floatingConfigParser: [String: any ParserProtocol<FloatingConfig>] =
     "app-ids": Parser(\.appIds, parseArrayOfStrings),
 ]
 
+private let scratchpadConfigParser: [String: any ParserProtocol<ScratchpadConfig>] = [
+    "apps": Parser(\.appIds, parseArrayOfStrings),
+]
+
 private let meetingConfigParser: [String: any ParserProtocol<MeetingConfig>] = [
     "preset": Parser(\.preset, parseOptionalNonEmptyString),
     "workspace": Parser(\.workspace, parseOptionalNonEmptyString),
@@ -545,6 +550,10 @@ private let meetingConfigParser: [String: any ParserProtocol<MeetingConfig>] = [
 
 func parseFloatingConfig(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> FloatingConfig {
     parseNonEmptyTable(raw, FloatingConfig(), floatingConfigParser, backtrace, &c)
+}
+
+func parseScratchpadConfig(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> ScratchpadConfig {
+    parseNonEmptyTable(raw, ScratchpadConfig(), scratchpadConfigParser, backtrace, &c)
 }
 
 func parseMeetingConfig(_ raw: OrderedJson, _ backtrace: ConfigBacktrace, _ c: inout ConfigParserContext) -> MeetingConfig {

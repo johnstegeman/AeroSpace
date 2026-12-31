@@ -54,7 +54,21 @@ final class TestWindow: Window, CustomStringConvertible {
         return .normal
     }
 
-    override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+    var isHiddenInCornerForTests = false
+
+    override var isHiddenInCorner: Bool { isHiddenInCornerForTests }
+
+    @MainActor
+    override func clearHiddenInCornerStateWithoutApplyingFrame() {
+        isHiddenInCornerForTests = false
+    }
+
+    func setRectForTest(_ rect: Rect) {
+        _rect = rect
+    }
+
+    @MainActor override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+        ScratchpadManager.shared.invalidateBaseline(for: windowId)
         guard let rect = _rect else { return }
         _rect = Rect(
             topLeftX: topLeft?.x ?? rect.topLeftX,

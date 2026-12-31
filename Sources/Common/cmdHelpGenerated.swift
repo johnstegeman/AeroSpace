@@ -209,6 +209,16 @@ let run_callback_help_generated = """
        OR: run-callback [-h|--help] (on-focus-changed|on-focused-monitor-changed)
 """
 
+let scratchpad_help_generated = """
+    USAGE: scratchpad [-h|--help] move [<bundle-id>]
+       OR: scratchpad [-h|--help] show <bundle-id>
+       OR: scratchpad [-h|--help] toggle <bundle-id>
+       OR: scratchpad [-h|--help] summon <bundle-id>
+       OR: scratchpad [-h|--help] remove
+       OR: scratchpad [-h|--help] hide --all
+       OR: scratchpad [-h|--help] list
+"""
+
 let split_help_generated = """
     USAGE: split [-h|--help] [--window-id <window-id>] (horizontal|vertical|opposite)
 """
