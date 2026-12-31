@@ -5,7 +5,7 @@ struct ResizeCommand: Command {
     let args: ResizeCmdArgs
     /*conforms*/ let shouldResetClosedWindowsCache = true
 
-    func run(_ env: CmdEnv, _ io: CmdIo) -> BinaryExitCode {
+    func run(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
         guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
 
         let candidates = target.windowOrNil?.parentsWithSelf
@@ -58,6 +58,9 @@ struct ResizeCommand: Command {
         }
 
         node.setWeight(orientation, node.getWeight(orientation) + diff)
+        if let window = target.windowOrNil {
+            await ScratchpadManager.shared.recordUserFrameChangeIfMember(window)
+        }
         return .succ
     }
 }

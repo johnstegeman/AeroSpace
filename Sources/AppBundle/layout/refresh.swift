@@ -43,7 +43,9 @@ func runHeavyCompleteRefreshSession(
             await refreshModel_nonCancellable()
             try await refresh()
             await gcMonitors()
+            await ScratchpadManager.shared.handleSetupChangeIfNeeded(monitors: globalSortedMonitorInfos)
             await ScratchpadManager.shared.handleNativeActivationAfterRefresh()
+            await ScratchpadManager.shared.captureUserMoves_nonCancellable()
 
             updateTrayText()
             SecureInputPanel.shared.refresh()
@@ -75,6 +77,8 @@ func runLightSession<T>(
         let focusBefore = globalFocus.windowOrNil
 
         await refreshModel_nonCancellable()
+        await ScratchpadManager.shared.handleSetupChangeIfNeeded(monitors: globalSortedMonitorInfos)
+        await ScratchpadManager.shared.captureUserMoves_nonCancellable()
         let result = try await body()
         await refreshModel_nonCancellable()
 

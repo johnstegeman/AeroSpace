@@ -54,7 +54,7 @@ open class Window: TreeNode, Hashable {
     func getAxRect(_ cm: CancellationMode) async throws -> Rect? { die("Not implemented") }
     func getCenter(_ cm: CancellationMode) async throws -> Point? { try await getAxRect(cm)?.center }
 
-    func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
+    @MainActor func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
 }
 
 enum MacosWindowNativeState: Sendable {

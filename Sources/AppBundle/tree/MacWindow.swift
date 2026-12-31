@@ -223,8 +223,10 @@ final class MacWindow: Window {
         try await macApp.getAxSize(windowId, cm)
     }
 
-    override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+    @MainActor override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
         macApp.setAxFrame(windowId, topLeft, size)
+        // Single choke point for AeroSpace-owned frame writes: never record them as user moves.
+        ScratchpadManager.shared.invalidateBaseline(for: windowId)
     }
 
     override func getAxRect(_ cm: CancellationMode) async throws -> Rect? {

@@ -37,6 +37,11 @@ final class ScratchpadManager {
     var lastWindowClosedAt: Date? = nil
     /// Any-window close suppresses scratchpad summon on close-induced native activation for this long.
     var closeSuppressionInterval: TimeInterval = 0.5
+    /// Last AX rect observed by user-move capture for each window. AeroSpace-owned frame writes
+    /// (`setAxFrame`) invalidate a window's baseline so the next capture only re-baselines.
+    var lastObservedRects: [OpaqueWindowId: Rect] = [:]
+    /// The setup key whose setup change has been handled. nil until the first complete refresh.
+    var lastSetupKey: String? = nil
 
     init(store: ScratchpadStore = .shared) {
         self.store = store
@@ -49,6 +54,8 @@ final class ScratchpadManager {
         windowPositions = [:]
         memberFocusRecency = []
         lastWindowClosedAt = nil
+        lastObservedRects = [:]
+        lastSetupKey = nil
     }
 
     func isHidden(_ window: Window) -> Bool {
@@ -191,6 +198,99 @@ final class ScratchpadManager {
             activateFinderForTests()
         } else if !isUnitTest {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
+        }
+    }
+
+    // MARK: - User move capture and monitor setup changes
+
+    /// Drops the observed AX rect baseline for a window. Called by every AeroSpace-owned frame write
+    /// (`setAxFrame`), so parking, clamping, showing and layout are never recorded as user moves.
+    func invalidateBaseline(for id: OpaqueWindowId) {
+        lastObservedRects.removeValue(forKey: id)
+    }
+
+    /// Records a user-originated move/resize: per-window position for the current setup and the
+    /// durable per-app fallback.
+    func recordUserMove(of window: Window, rect: Rect) {
+        let setupKey = currentSetupKey()
+        let monitor: MonitorInfo = rect.center.monitorApproximation
+        windowPositions[window.windowId, default: [:]][setupKey] = rect
+        store.remember(
+            rect,
+            bundleId: window.app.rawAppBundleId ?? "",
+            monitor: monitor,
+            setupKey: setupKey,
+        )
+    }
+
+    /// Records a user-originated frame change (mouse manipulation end, explicit move/resize command)
+    /// when the window is an act-able visible member on a visible workspace.
+    func recordUserFrameChangeIfMember(_ window: Window) async {
+        guard isMember(window), !isHidden(window),
+              window.nodeWorkspace?.isVisible == true,
+              !window.isHiddenInCorner,
+              let rect = try? await window.getAxRect(.cancellable)
+        else { return }
+        recordUserMove(of: window, rect: rect)
+        lastObservedRects[window.windowId] = rect
+    }
+
+    /// Detects user drags/resizes by comparing the current AX rect against the last observed one.
+    /// Skipped while the monitor setup changed but has not been handled yet (setup goes first).
+    /// Only members on a visible workspace and not hidden in a corner are considered.
+    func captureUserMoves_nonCancellable() async {
+        guard lastSetupKey == currentSetupKey() else { return }
+        for window in allKnownWindows() {
+            let eligible = isMember(window) && !isHidden(window) &&
+                window.nodeWorkspace?.isVisible == true && !window.isHiddenInCorner
+            guard eligible else {
+                // Never keep a stale baseline for a skipped window. AeroSpace-owned frame writes on
+                // the way back in (hideInCorner, layout, unpark) also invalidate it.
+                lastObservedRects.removeValue(forKey: window.windowId)
+                continue
+            }
+            guard let rect = try? await window.getAxRect(.cancellable) else { continue }
+            if let baseline = lastObservedRects[window.windowId] {
+                if baseline != rect {
+                    recordUserMove(of: window, rect: rect)
+                    lastObservedRects[window.windowId] = rect
+                }
+            } else {
+                lastObservedRects[window.windowId] = rect
+            }
+        }
+    }
+
+    /// Handles a monitor setup change: on the first run only records the setup key and parks hidden
+    /// windows; on a real change repositions only members on a visible workspace that are not
+    /// hidden in a corner, and re-parks hidden windows without touching saved positions.
+    func handleSetupChangeIfNeeded(monitors: [MonitorInfo]) async {
+        let newKey = ScratchpadStore.setupKey(monitors: monitors)
+        let focusedMonitor = globalFocus.workspace.workspaceMonitorInfo
+        if let lastSetupKey {
+            if lastSetupKey == newKey { return }
+            self.lastSetupKey = newKey
+            for window in allKnownWindows() where isMember(window) && !isHidden(window) &&
+                window.nodeWorkspace?.isVisible == true && !window.isHiddenInCorner
+            {
+                let monitor = window.nodeWorkspace?.workspaceMonitorInfo ?? focusedMonitor
+                let currentRect = try? await window.getAxRect(.cancellable)
+                let target = targetRectForShow(
+                    window: window,
+                    bundleId: window.app.rawAppBundleId ?? "",
+                    monitor: monitor,
+                    setupKey: newKey,
+                    currentRect: currentRect,
+                )
+                unparkWindow(window, to: target, on: monitor)
+            }
+        } else {
+            self.lastSetupKey = newKey
+        }
+        // Hidden windows re-park at the corner on the focused monitor without changing positions.
+        for window in allKnownWindows() where isMember(window) && isHidden(window) {
+            let size = (try? await window.getAxRect(.cancellable))?.size ?? window.lastFloatingSize
+            parkHiddenWindow(window, on: focusedMonitor, monitors: monitors, size: size)
         }
     }
 

@@ -11,6 +11,15 @@ struct MoveCommand: Command {
         guard let currentWindow = target.windowOrNil else {
             return .fail(io.err(noWindowIsFocused))
         }
+        let result = await moveWindow(currentWindow, direction: direction, env: env, io: io)
+        if result == .succ {
+            await ScratchpadManager.shared.recordUserFrameChangeIfMember(currentWindow)
+        }
+        return result
+    }
+
+    @MainActor
+    private func moveWindow(_ currentWindow: Window, direction: CardinalDirection, env: CmdEnv, io: CmdIo) async -> BinaryExitCode {
         if await shouldFailBecauseFullscreen_nonCancellable(
             window: currentWindow,
             failIfFullscreen: args.failIfFullscreen,
