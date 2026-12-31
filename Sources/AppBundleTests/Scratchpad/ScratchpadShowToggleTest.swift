@@ -116,6 +116,31 @@ import XCTest
         XCTAssertTrue(globalFocus.windowOrNil === w2)
     }
 
+    func testToggleHideShowReturnsFocusToPreviouslyFocusedMember() async throws {
+        config.scratchpad.appIds = [slackBundleId]
+        let ws = globalFocus.workspace
+        let slack = TestApp(bundleId: slackBundleId)
+        let w1 = TestWindow.new(id: 1, parent: ws.floatingWindowsContainer, app: slack, rect: Rect(topLeftX: 100, topLeftY: 100, width: 400, height: 300))
+        let w2 = TestWindow.new(id: 2, parent: ws.floatingWindowsContainer, app: slack, rect: Rect(topLeftX: 600, topLeftY: 100, width: 400, height: 300))
+        defer { for w in [w1, w2] where w.isBound { w.unbindFromParent() } }
+        let manager = ScratchpadManager.shared
+        await manager.focusShownMemberOnFocusedWorkspace(w1)
+        XCTAssertTrue(globalFocus.windowOrNil === w1)
+
+        // Hide all members. Hiding must not reorder focus recency towards the higher-id sibling.
+        var result = await runScratchpad("scratchpad toggle \(slackBundleId)")
+        XCTAssertEqual(result.rawValue, 0)
+        XCTAssertTrue(manager.isHidden(w1))
+        XCTAssertTrue(manager.isHidden(w2))
+
+        // Show all members. Focus must return to the member that was focused before the hide.
+        result = await runScratchpad("scratchpad toggle \(slackBundleId)")
+        XCTAssertEqual(result.rawValue, 0)
+        XCTAssertFalse(manager.isHidden(w1))
+        XCTAssertFalse(manager.isHidden(w2))
+        XCTAssertTrue(globalFocus.windowOrNil === w1)
+    }
+
     func testToggleTiledFallbackFocusesTiled() async throws {
         config.scratchpad.appIds = [slackBundleId]
         config.enableNormalizationFlattenContainers = false

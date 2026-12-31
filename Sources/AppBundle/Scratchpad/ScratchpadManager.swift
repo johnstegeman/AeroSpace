@@ -118,7 +118,7 @@ final class ScratchpadManager {
     /// parks it at the hideInCorner corner position. Returns false (no-op) for tiled or already
     /// hidden windows.
     @discardableResult
-    func hideMember(_ window: Window, origin: ScratchpadOrigin, event: String) async -> Bool {
+    func hideMember(_ window: Window, origin: ScratchpadOrigin, event: String, moveFocus: Bool = true) async -> Bool {
         if !window.isFloating || isHidden(window) { return false }
         let wasFocused = globalFocus.windowOrNil?.windowId == window.windowId
         // layoutWorkspaces() parks windows of an invisible workspace at the hideInCorner corner.
@@ -155,7 +155,7 @@ final class ScratchpadManager {
             windowId: window.windowId,
             origin: origin,
         ))
-        if wasFocused {
+        if wasFocused && moveFocus {
             focusNonScratchpadWindow()
         }
         return true
@@ -567,7 +567,13 @@ final class ScratchpadManager {
 
     /// Binds a member window floating into the focused workspace, unparks it at its remembered rect
     /// on the focused monitor and focuses it.
-    func showMember(_ window: Window, origin: ScratchpadOrigin, event: String = "scratchpad.shown") async {
+    func showMember(
+        _ window: Window,
+        origin: ScratchpadOrigin,
+        event: String = "scratchpad.shown",
+        focus: Bool = true,
+        updateRecency: Bool = true,
+    ) async {
         let workspace = globalFocus.workspace
         let monitor = workspace.workspaceMonitorInfo
         // Same rule as focusShownMemberOnFocusedWorkspace: only an on-screen rect is a position.
@@ -582,14 +588,18 @@ final class ScratchpadManager {
         )
         hiddenWindowIds.remove(window.windowId)
         unparkWindow(window, to: target, on: monitor)
-        noteFocusedMember(window)
+        if updateRecency {
+            noteFocusedMember(window)
+        }
         telemetryLog(event, payload: scratchpadTelemetryPayload(
             appBundleId: window.app.rawAppBundleId,
             windowId: window.windowId,
             origin: origin,
         ))
-        _ = window.focusWindow()
-        window.nativeFocus()
+        if focus {
+            _ = window.focusWindow()
+            window.nativeFocus()
+        }
     }
 
     /// Focuses an already shown member. A member sitting on another workspace is moved to the focused
@@ -626,8 +636,16 @@ final class ScratchpadManager {
     @discardableResult
     func showHiddenMembers(forApp bundleId: String, origin: ScratchpadOrigin) async -> Int {
         let hidden = actableMembers(forApp: bundleId).filter { isHidden($0) }
+        guard !hidden.isEmpty else { return 0 }
+        let recencySnapshot = memberFocusRecency
         for window in hidden {
-            await showMember(window, origin: origin, event: "scratchpad.shown")
+            await showMember(window, origin: origin, event: "scratchpad.shown", focus: false, updateRecency: false)
+        }
+        memberFocusRecency = recencySnapshot
+        if let target = mostRecentShownMember(forApp: bundleId) {
+            noteFocusedMember(target)
+            _ = target.focusWindow()
+            target.nativeFocus()
         }
         return hidden.count
     }
@@ -656,9 +674,7 @@ final class ScratchpadManager {
         }
         let hidden = members.filter { isHidden($0) }
         if !hidden.isEmpty {
-            for window in hidden {
-                await showMember(window, origin: origin, event: "scratchpad.shown")
-            }
+            await showHiddenMembers(forApp: bundleId, origin: origin)
             return .succ
         }
         let focusedWindowId = globalFocus.windowOrNil?.windowId
@@ -667,8 +683,16 @@ final class ScratchpadManager {
             await focusShownMemberOnFocusedWorkspace(recent)
             return .succ
         }
+        let recencySnapshot = memberFocusRecency
+        var didHide = false
         for window in members {
-            _ = await hideMember(window, origin: origin, event: "scratchpad.hidden")
+            if await hideMember(window, origin: origin, event: "scratchpad.hidden", moveFocus: false) {
+                didHide = true
+            }
+        }
+        memberFocusRecency = recencySnapshot
+        if didHide {
+            focusNonScratchpadWindow()
         }
         return .succ
     }
@@ -707,12 +731,14 @@ final class ScratchpadManager {
     @discardableResult
     func hideAllShowing(origin: ScratchpadOrigin) async -> Int {
         let shown = allKnownWindows().filter { isMember($0) && !isHidden($0) }
+        let recencySnapshot = memberFocusRecency
         var count = 0
         for window in shown {
-            if await hideMember(window, origin: origin, event: "scratchpad.hidden") {
+            if await hideMember(window, origin: origin, event: "scratchpad.hidden", moveFocus: false) {
                 count += 1
             }
         }
+        memberFocusRecency = recencySnapshot
         if count > 0 {
             focusNonScratchpadWindow()
         }
