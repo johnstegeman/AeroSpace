@@ -54,6 +54,25 @@ final class FloatingWindowGeometryTest: XCTestCase {
         XCTAssertEqual(refreshedTopLeft.y, 810, accuracy: 0.001)
     }
 
+    func testClampFloatingWindowRectFitsIntoUsableArea() {
+        let visible = Rect(topLeftX: 0, topLeftY: 33, width: 1728, height: 1007)
+
+        let fits = Rect(topLeftX: 100, topLeftY: 100, width: 300, height: 400)
+        let clampedFits = clampFloatingWindowRect(fits, into: visible)
+        XCTAssertEqual(clampedFits.topLeft.x, 100, accuracy: 0.001)
+        XCTAssertEqual(clampedFits.topLeft.y, 100, accuracy: 0.001)
+        XCTAssertEqual(clampedFits.size.width, 300, accuracy: 0.001)
+        XCTAssertEqual(clampedFits.size.height, 400, accuracy: 0.001)
+
+        // Off the right edge and taller than the screen
+        let tooBig = Rect(topLeftX: 1600, topLeftY: 100, width: 600, height: 1200)
+        let clamped = clampFloatingWindowRect(tooBig, into: visible)
+        XCTAssertEqual(clamped.size.width, 600, accuracy: 0.001)
+        XCTAssertEqual(clamped.size.height, visible.height, accuracy: 0.001)
+        XCTAssertEqual(clamped.topLeft.x, visible.maxX - 600, accuracy: 0.001)
+        XCTAssertEqual(clamped.topLeft.y, visible.minY, accuracy: 0.001)
+    }
+
     func testFloatingWindowProportionalPositionRoundTripsWithinWorkspaceRect() {
         let workspaceRect = Rect(topLeftX: 0, topLeftY: 30, width: 5120, height: 1329)
         let windowRect = Rect(topLeftX: 180, topLeftY: 910, width: 360, height: 220)

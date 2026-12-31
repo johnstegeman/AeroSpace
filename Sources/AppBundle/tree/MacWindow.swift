@@ -190,14 +190,22 @@ final class MacWindow: Window {
             // Just a small optimization to avoid unnecessary AX calls for non floating windows
             // Tiling windows should be unhidden with layoutRecursive anyway
             case .floatingWindow:
-                let workspaceRect = nodeWorkspace.workspaceMonitorInfo.rect
+                let workspaceMonitor = nodeWorkspace.workspaceMonitorInfo
                 let targetTopLeft = restoreFloatingWindowTopLeft(
                     proportionalPosition: prevUnhiddenProportionalPositionInsideWorkspaceRect,
-                    in: workspaceRect,
+                    in: workspaceMonitor.rect,
                     windowSize: lastFloatingSize,
                 )
-
-                setAxFrame(targetTopLeft, nil)
+                if let windowSize = lastFloatingSize {
+                    // The screen may have shrunk while the workspace was hidden (unplugging a bigger display)
+                    let clamped = clampFloatingWindowRect(
+                        Rect(topLeftX: targetTopLeft.x, topLeftY: targetTopLeft.y, width: windowSize.width, height: windowSize.height),
+                        into: workspaceMonitor.visibleRect,
+                    )
+                    setAxFrame(clamped.topLeft, clamped.size)
+                } else {
+                    setAxFrame(targetTopLeft, nil)
+                }
             case .macosNativeFullscreenWindow, .macosNativeHiddenAppWindow, .macosNativeMinimizedWindow,
                  .macosPopupWindow, .tiling, .rootTilingContainer, .shimContainerRelation: break
         }

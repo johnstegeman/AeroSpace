@@ -174,12 +174,12 @@ struct FakeMonitor: MonitorInfo {
     let height: CGFloat
     let isMain: Bool
 
-    init(width: CGFloat, height: CGFloat, topLeftX: CGFloat = 0, topLeftY: CGFloat = 0, name: String = "Fake", monitorAppKitNsScreenScreensId: Int = 1, isMain: Bool = false) {
+    init(width: CGFloat, height: CGFloat, topLeftX: CGFloat = 0, topLeftY: CGFloat = 0, name: String = "Fake", monitorAppKitNsScreenScreensId: Int = 1, isMain: Bool = false, visibleRect: Rect? = nil) {
         let rect = Rect(topLeftX: topLeftX, topLeftY: topLeftY, width: width, height: height)
         self.monitorAppKitNsScreenScreensId = monitorAppKitNsScreenScreensId
         self.name = name
         self.rect = rect
-        visibleRect = rect
+        self.visibleRect = visibleRect ?? rect
         self.width = width
         self.height = height
         self.isMain = isMain

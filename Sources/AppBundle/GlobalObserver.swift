@@ -44,6 +44,16 @@ enum GlobalObserver {
         }
     }
 
+    private static func onScreenParametersChanged(_ notification: Notification) {
+        let notifName = notification.name.rawValue
+        Task.startUnstructured { @MainActor in
+            telemetryLog("screenParameters.notification")
+            screenGeometryOverride = nil // AppKit has fresh screen readings for a configuration change
+            if !TrayMenuModel.shared.isEnabled { return }
+            scheduleCancellableCompleteRefreshSession(.globalObserver(notifName))
+            watchScreensAfterChange()
+        }
+    }
     @MainActor
     static func initObserver() {
         let nc = NSWorkspace.shared.notificationCenter
@@ -57,7 +67,7 @@ enum GlobalObserver {
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main,
-            using: onNotif
+            using: onScreenParametersChanged
         )
 
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { _ in
