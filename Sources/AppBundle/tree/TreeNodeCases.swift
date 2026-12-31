@@ -7,6 +7,7 @@ enum TreeNodeCases {
     case monitor(Monitor)
     case workspacesContainer(WorkspacesContainer)
     case macosMinimizedWindowsContainer(MacosMinimizedWindowsContainer)
+    case macosScratchpadWindowsContainer(MacosScratchpadWindowsContainer)
     case macosHiddenAppsWindowsContainer(MacosHiddenAppsWindowsContainer)
     case macosFullscreenWindowsContainer(MacosFullscreenWindowsContainer)
     case macosPopupWindowsContainer(MacosPopupWindowsContainer)
@@ -19,6 +20,7 @@ enum NonLeafTreeNodeCases {
     case monitor(Monitor)
     case workspacesContainer(WorkspacesContainer)
     case macosMinimizedWindowsContainer(MacosMinimizedWindowsContainer)
+    case macosScratchpadWindowsContainer(MacosScratchpadWindowsContainer)
     case macosHiddenAppsWindowsContainer(MacosHiddenAppsWindowsContainer)
     case macosFullscreenWindowsContainer(MacosFullscreenWindowsContainer)
     case macosPopupWindowsContainer(MacosPopupWindowsContainer)
@@ -40,6 +42,7 @@ enum TilingTreeNodeCases {
 enum WindowParentCases {
     case tilingContainer(TilingContainer)
     case macosMinimizedWindowsContainer(MacosMinimizedWindowsContainer)
+    case macosScratchpadWindowsContainer(MacosScratchpadWindowsContainer)
     case macosHiddenAppsWindowsContainer(MacosHiddenAppsWindowsContainer)
     case macosFullscreenWindowsContainer(MacosFullscreenWindowsContainer)
     case macosPopupWindowsContainer(MacosPopupWindowsContainer)
@@ -49,6 +52,7 @@ enum WindowParentCases {
         switch self {
             case .tilingContainer: .tilingContainer
             case .macosMinimizedWindowsContainer: .macosMinimizedWindowsContainer
+            case .macosScratchpadWindowsContainer: .macosScratchpadWindowsContainer
             case .macosHiddenAppsWindowsContainer: .macosHiddenAppsWindowsContainer
             case .macosFullscreenWindowsContainer: .macosFullscreenWindowsContainer
             case .macosPopupWindowsContainer: .macosPopupWindowsContainer
@@ -59,6 +63,7 @@ enum WindowParentCases {
     enum Kind {
         case tilingContainer
         case macosMinimizedWindowsContainer
+        case macosScratchpadWindowsContainer
         case macosHiddenAppsWindowsContainer
         case macosFullscreenWindowsContainer
         case macosPopupWindowsContainer
@@ -101,6 +106,7 @@ extension Window {
             case .macosFullscreenWindowsContainer(let it): .macosFullscreenWindowsContainer(it)
             case .macosHiddenAppsWindowsContainer(let it): .macosHiddenAppsWindowsContainer(it)
             case .macosMinimizedWindowsContainer(let it): .macosMinimizedWindowsContainer(it)
+            case .macosScratchpadWindowsContainer(let it): .macosScratchpadWindowsContainer(it)
             case .macosPopupWindowsContainer(let it): .macosPopupWindowsContainer(it)
             case .tilingContainer(let it): .tilingContainer(it)
             case .monitor: dieT("Monitor can't have direct Window children")
@@ -122,6 +128,7 @@ extension TilingContainer {
             case .macosFullscreenWindowsContainer: dieT("macosFullscreenWindowsContainer can't be TilingContainer's parent")
             case .macosHiddenAppsWindowsContainer: dieT("macosHiddenAppsWindowsContainer can't be TilingContainer's parent")
             case .macosMinimizedWindowsContainer: dieT("macosMinimizedWindowsContainer can't be TilingContainer's parent")
+            case .macosScratchpadWindowsContainer: dieT("macosScratchpadWindowsContainer can't be TilingContainer's parent")
             case .macosPopupWindowsContainer: dieT("macosPopupWindowsContainer can't be TilingContainer's parent")
         }
     }
@@ -137,6 +144,7 @@ extension TreeNode {
             case let it as TilingContainer: .tilingContainer(it)
             case let it as MacosHiddenAppsWindowsContainer: .macosHiddenAppsWindowsContainer(it)
             case let it as MacosMinimizedWindowsContainer: .macosMinimizedWindowsContainer(it)
+            case let it as MacosScratchpadWindowsContainer: .macosScratchpadWindowsContainer(it)
             case let it as MacosFullscreenWindowsContainer: .macosFullscreenWindowsContainer(it)
             case let it as MacosPopupWindowsContainer: .macosPopupWindowsContainer(it)
             case let it as FloatingWindowsContainer: .floatingWindowsContainer(it)
@@ -162,6 +170,7 @@ extension NonLeafTreeNodeObject {
             case let it as WorkspacesContainer: .workspacesContainer(it)
             case let it as TilingContainer: .tilingContainer(it)
             case let it as MacosMinimizedWindowsContainer: .macosMinimizedWindowsContainer(it)
+            case let it as MacosScratchpadWindowsContainer: .macosScratchpadWindowsContainer(it)
             case let it as MacosHiddenAppsWindowsContainer: .macosHiddenAppsWindowsContainer(it)
             case let it as MacosFullscreenWindowsContainer: .macosFullscreenWindowsContainer(it)
             case let it as MacosPopupWindowsContainer: .macosPopupWindowsContainer(it)
@@ -176,6 +185,7 @@ enum ChildParentRelation: Equatable { // todo: do I need it?
     case macosNativeFullscreenWindow
     case macosNativeHiddenAppWindow
     case macosNativeMinimizedWindow
+    case macosScratchpadWindow
     case macosPopupWindow
     case tiling(parent: TilingContainer) // todo consider splitting it on 'tiles' and 'accordion'
     case rootTilingContainer
@@ -216,6 +226,10 @@ func getChildParentRelationOrNil(child: TreeNode, parent: NonLeafTreeNodeObject)
         case (.window, .macosMinimizedWindowsContainer): .macosNativeMinimizedWindow
         case (_, .macosMinimizedWindowsContainer): nil
         case (.macosMinimizedWindowsContainer, _): nil
+
+        case (.window, .macosScratchpadWindowsContainer): .macosScratchpadWindow
+        case (_, .macosScratchpadWindowsContainer): nil
+        case (.macosScratchpadWindowsContainer, _): nil
 
         case (.tilingContainer, .tilingContainer(let container)),
              (.window, .tilingContainer(let container)): .tiling(parent: container)

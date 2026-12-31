@@ -452,6 +452,7 @@ extension TreeNode {
             case .workspace(let workspace): .workspace(workspace.children.map(\.layoutDescription))
             case .floatingWindowsContainer(let container): .floatingWindowsContainer(container.children.map(\.layoutDescription))
             case .macosMinimizedWindowsContainer: .macosMinimized
+            case .macosScratchpadWindowsContainer: .macosScratchpad
             case .macosFullscreenWindowsContainer: .macosFullscreen
             case .macosHiddenAppsWindowsContainer: .macosHiddeAppWindow
             case .monitor: .monitor
@@ -485,6 +486,7 @@ enum LayoutDescription: Equatable {
     case window(OpaqueWindowId)
     case macosPopupWindowsContainer
     case macosMinimized
+    case macosScratchpad
     case macosHiddeAppWindow
     case macosFullscreen
 

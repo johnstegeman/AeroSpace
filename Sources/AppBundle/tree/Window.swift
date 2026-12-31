@@ -22,7 +22,8 @@ open class Window: TreeNode, Hashable {
 
     @MainActor static func get(byId windowId: OpaqueWindowId) -> Window? { // todo make non optional
         isUnitTest
-            ? Workspace.all.flatMap { $0.allLeafWindowsRecursive }.first(where: { $0.windowId == windowId })
+            ? (Workspace.all.flatMap { $0.allLeafWindowsRecursive } + macosScratchpadWindowsContainer.children.filterIsInstance(of: Window.self))
+                .first(where: { $0.windowId == windowId })
             : MacWindow.allWindowsMap[windowId]
     }
 
@@ -80,6 +81,7 @@ extension Window {
             case .macosFullscreenWindowsContainer: false
             case .macosHiddenAppsWindowsContainer: false
             case .macosMinimizedWindowsContainer: false
+            case .macosScratchpadWindowsContainer: false
             case .macosPopupWindowsContainer: false
             case .tilingContainer: false
             case nil: false

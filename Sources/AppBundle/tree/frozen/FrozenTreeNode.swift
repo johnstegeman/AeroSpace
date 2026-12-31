@@ -25,6 +25,7 @@ struct FrozenContainer: Sendable {
                      .workspacesContainer,
                      .floatingWindowsContainer,
                      .macosMinimizedWindowsContainer,
+                     .macosScratchpadWindowsContainer,
                      .macosHiddenAppsWindowsContainer,
                      .macosFullscreenWindowsContainer,
                      .macosPopupWindowsContainer:
@@ -48,6 +49,7 @@ struct FrozenContainer: Sendable {
                      .workspacesContainer,
                      .floatingWindowsContainer,
                      .macosMinimizedWindowsContainer,
+                     .macosScratchpadWindowsContainer,
                      .macosHiddenAppsWindowsContainer,
                      .macosFullscreenWindowsContainer,
                      .macosPopupWindowsContainer:

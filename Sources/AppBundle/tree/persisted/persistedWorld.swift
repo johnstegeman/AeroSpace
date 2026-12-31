@@ -78,6 +78,7 @@ struct PersistedContainer: Codable, Sendable {
                      .workspacesContainer,
                      .floatingWindowsContainer,
                      .macosMinimizedWindowsContainer,
+                     .macosScratchpadWindowsContainer,
                      .macosHiddenAppsWindowsContainer,
                      .macosFullscreenWindowsContainer,
                      .macosPopupWindowsContainer:

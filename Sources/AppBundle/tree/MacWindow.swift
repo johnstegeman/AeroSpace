@@ -121,7 +121,8 @@ final class MacWindow: Window {
                      .workspace, // Workspace is invalid parent for windows
                      .monitor, // Monitor is invalid parent for windows
                      .workspacesContainer, // WorkspacesContainer is invalid parent for windows
-                     .macosMinimizedWindowsContainer: // Don't switch back on minimized windows destruction
+                     .macosMinimizedWindowsContainer, // Don't switch back on minimized windows destruction
+                     .macosScratchpadWindowsContainer: // Don't switch back on scratchpad windows destruction
                     break
             }
         }
@@ -207,7 +208,7 @@ final class MacWindow: Window {
                     setAxFrame(targetTopLeft, nil)
                 }
             case .macosNativeFullscreenWindow, .macosNativeHiddenAppWindow, .macosNativeMinimizedWindow,
-                 .macosPopupWindow, .tiling, .rootTilingContainer, .shimContainerRelation: break
+                 .macosPopupWindow, .macosScratchpadWindow, .tiling, .rootTilingContainer, .shimContainerRelation: break
         }
 
         self.prevUnhiddenProportionalPositionInsideWorkspaceRect = nil
@@ -286,6 +287,7 @@ private func unbindAndGetBindingDataForNewTilingWindow(
 func runOnWindowDetected(ifConventional window: Window) async {
     switch window.windowParentCases {
         case .tilingContainer, .floatingWindowsContainer, .macosMinimizedWindowsContainer,
+             .macosScratchpadWindowsContainer,
              .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer:
             let layout = global_layoutForNextDetectedWindow
             global_layoutForNextDetectedWindow = nil

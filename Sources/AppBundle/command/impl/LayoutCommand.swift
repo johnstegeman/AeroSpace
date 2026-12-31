@@ -27,7 +27,8 @@ struct LayoutCommand: Command {
                         node = .tilingContainer(parent)
                     case .macosFullscreenWindowsContainer,
                          .macosHiddenAppsWindowsContainer,
-                         .macosMinimizedWindowsContainer:
+                         .macosMinimizedWindowsContainer,
+                         .macosScratchpadWindowsContainer:
                         let msg = "Can't change layout for macOS minimized, fullscreen windows or windows or hidden apps. " +
                             "This behavior is subject to change"
                         return .fail(io.err(msg))

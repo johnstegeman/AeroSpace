@@ -218,7 +218,7 @@ extension TreeNode {
                 } else {
                     return container.mostRecentInhabitedChild?.findInhabitedLeafWindowRecursive(snappedTo: direction)
                 }
-            case .macosMinimizedWindowsContainer, .macosFullscreenWindowsContainer,
+            case .macosMinimizedWindowsContainer, .macosScratchpadWindowsContainer, .macosFullscreenWindowsContainer,
                  .macosPopupWindowsContainer, .macosHiddenAppsWindowsContainer,
                  .monitor, .workspacesContainer,
                  .floatingWindowsContainer:
