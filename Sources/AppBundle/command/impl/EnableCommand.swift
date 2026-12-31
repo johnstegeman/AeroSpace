@@ -31,7 +31,11 @@ struct EnableCommand: Command {
                 }
             }
             await activateMode_nonCancellable(mainModeId)
+            // Re-enabling brings hidden scratchpad windows back into the hidden container, parked off-screen.
+            ScratchpadManager.shared.reparkHiddenAfterEnable()
         } else {
+            // Disabling only unhides hidden scratchpad windows for display; hidden state and positions are kept.
+            ScratchpadManager.shared.unhideAllForDisplay()
             await activateMode_nonCancellable(nil)
         }
         return .succ

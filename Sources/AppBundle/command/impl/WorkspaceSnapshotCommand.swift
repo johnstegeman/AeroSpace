@@ -224,8 +224,10 @@ enum WorkspaceSnapshot {
         return SnapshotWindowEntry(bundleId: bundleId, title: raw["title"])
     }
 
+    /// Scratchpad-hidden windows never belong to a workspace snapshot.
     @MainActor
     private static func snapshotEntryJson(for window: Window) async -> [String: String]? {
+        guard !ScratchpadManager.shared.isHidden(window) else { return nil }
         guard let bundleId = window.app.rawAppBundleId else { return nil }
         var result = ["bundleId": bundleId]
         if let rawTitle = try? await window.getTitle(.cancellable),

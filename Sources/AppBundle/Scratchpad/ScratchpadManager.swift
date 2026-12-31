@@ -308,12 +308,121 @@ final class ScratchpadManager {
         }
     }
 
+    // MARK: - Persistence (world v2)
+
+    /// Builds the world-persisted scratchpad snapshot from in-memory state only. No AX reads: the
+    /// saved positions must not be affected by AeroSpace's own frame writes (parking, clamping or
+    /// the on-screen window restore performed during termination).
+    func makePersistedScratchpad() -> PersistedScratchpad {
+        let hiddenWindows = hiddenWindowIds
+            .sorted { $0.rawId < $1.rawId }
+            .compactMap { Window.get(byId: $0) }
+            .compactMap(persistedScratchpadWindow)
+        let memberWindows = allKnownWindows()
+            .filter(isMember)
+            .sorted { $0.windowId.rawId < $1.windowId.rawId }
+            .compactMap(persistedScratchpadWindow)
+        return PersistedScratchpad(
+            hiddenWindows: hiddenWindows,
+            memberWindows: memberWindows,
+            explicitMemberIds: persistedWindowIds(explicitMemberIds),
+            excludedWindowIds: persistedWindowIds(excludedWindowIds),
+        )
+    }
+
+    /// Restores hidden membership, explicit/excluded membership and every window's positions for
+    /// every screen setup. Hidden windows are bound to the global scratchpad container and parked
+    /// at the hideInCorner corner; an on-screen rect is never applied to them. Ids of windows that
+    /// no longer exist are skipped.
+    func restorePersistedScratchpad(_ persisted: PersistedScratchpad) async {
+        let explicitIds = persisted.explicitMemberIds.compactMap { $0.window?.windowId }
+        explicitMemberIds.formUnion(explicitIds)
+        let excludedIds = persisted.excludedWindowIds.compactMap { $0.window?.windowId }
+        excludedWindowIds.formUnion(excludedIds)
+        for entry in persisted.memberWindows + persisted.hiddenWindows {
+            guard let window = entry.id.window else { continue }
+            if !entry.positions.isEmpty {
+                windowPositions[window.windowId] = entry.positions.mapValues(\.rect)
+            }
+        }
+        let setupKey = currentSetupKey()
+        let monitors = globalSortedMonitorInfos
+        let focusedMonitor = globalFocus.workspace.workspaceMonitorInfo
+        for entry in persisted.hiddenWindows {
+            guard let window = entry.id.window else { continue }
+            window.bind(to: macosScratchpadWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+            hiddenWindowIds.insert(window.windowId)
+            let savedRect = windowPositions[window.windowId]?[setupKey]
+            let monitor = savedRect?.center.monitorApproximation ?? focusedMonitor
+            parkHiddenWindow(window, on: monitor, monitors: monitors, size: savedRect?.size ?? window.lastFloatingSize)
+        }
+    }
+
+    /// Disabling AeroSpace brings every hidden window back on screen as a floating window of the
+    /// focused workspace at its saved/clamped rect. Hidden state, remembered positions and the
+    /// store are left untouched, so `reparkHiddenAfterEnable` can restore the parked hidden state.
+    func unhideAllForDisplay() {
+        let workspace = globalFocus.workspace
+        let monitor = workspace.workspaceMonitorInfo
+        let setupKey = currentSetupKey()
+        for id in hiddenWindowIds {
+            guard let window = Window.get(byId: id) else { continue }
+            let target = targetRectForShow(
+                window: window,
+                bundleId: window.app.rawAppBundleId ?? "",
+                monitor: monitor,
+                setupKey: setupKey,
+                currentRect: nil,
+            )
+            window.bindAsFloatingWindow(to: workspace)
+            unparkWindow(window, to: target, on: monitor)
+        }
+    }
+
+    /// Re-enabling AeroSpace rebinds every hidden window to the global scratchpad container and
+    /// parks it at the hideInCorner corner again without touching its remembered positions.
+    func reparkHiddenAfterEnable() {
+        let monitor = globalFocus.workspace.workspaceMonitorInfo
+        let monitors = globalSortedMonitorInfos
+        let setupKey = currentSetupKey()
+        for id in hiddenWindowIds {
+            guard let window = Window.get(byId: id) else { continue }
+            window.bind(to: macosScratchpadWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+            let savedSize = windowPositions[id]?[setupKey]?.size
+            parkHiddenWindow(window, on: monitor, monitors: monitors, size: savedSize ?? window.lastFloatingSize)
+        }
+    }
+
+    private func persistedScratchpadWindow(_ window: Window) -> PersistedScratchpadWindow? {
+        guard let id = PersistedWindowId(window) else { return nil }
+        return PersistedScratchpadWindow(
+            id: id,
+            positions: (windowPositions[window.windowId] ?? [:]).mapValues(PersistedRect.init),
+        )
+    }
+
+    private func persistedWindowIds(_ ids: Set<OpaqueWindowId>) -> [PersistedWindowId] {
+        ids
+            .sorted { $0.rawId < $1.rawId }
+            .compactMap { Window.get(byId: $0) }
+            .compactMap(PersistedWindowId.init)
+    }
+
     // MARK: - Native activation interception
 
     /// Records that any window was closed at `date`. Used to suppress scratchpad summon when the
     /// close makes macOS activate a hidden scratchpad window.
-    func noteWindowClosed(_: Window, at date: Date = Date()) {
+    func noteWindowClosed(_ window: Window, at date: Date = Date()) {
         lastWindowClosedAt = date
+        // Drop every per-window scratchpad fact so closed windows cannot linger in the persisted
+        // world or keep a listed window excluded after it is gone.
+        let id = window.windowId
+        hiddenWindowIds.remove(id)
+        explicitMemberIds.remove(id)
+        excludedWindowIds.remove(id)
+        windowPositions.removeValue(forKey: id)
+        memberFocusRecency.removeAll { $0 == id }
+        lastObservedRects.removeValue(forKey: id)
     }
 
     /// Called only by the complete refresh session, after `refresh()`/`gcMonitors`. When macOS

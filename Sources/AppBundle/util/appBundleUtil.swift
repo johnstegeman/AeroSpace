@@ -45,6 +45,10 @@ private struct AppServerTerminationHandler: TerminationHandler {
             )
             window.macApp.setAxFrameForTermination(window.windowId, point, windowSize)
         }
+        // Do not call unhideAllForDisplay here: ScratchpadManager keeps hidden membership and the
+        // windows' own remembered positions in memory, and PersistedWorld reads only that in-memory
+        // state (never these temporary on-screen AX frames), so the next start restores the hidden
+        // windows hidden at their own positions.
         // After restoring the windows because the tree may be broken during die, and saving it may die again
         savePersistedWorld(isDie: isDie)
         if isDebug {
