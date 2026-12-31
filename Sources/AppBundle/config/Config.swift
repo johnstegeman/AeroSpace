@@ -69,6 +69,7 @@ struct Config: Withable {
     var zones: ZonesConfig = ZonesConfig()
     var zonePresets: [String: ZonePreset] = [:]
     var meeting: MeetingConfig = MeetingConfig()
+    var scratchpad: ScratchpadConfig = ScratchpadConfig()
     var monitorProfiles: [MonitorProfileRule] = []
     var onMonitorChanged: [MonitorChangedCallback] = []
 }
@@ -97,6 +98,11 @@ struct ZoneDefinition {
 
 struct FloatingConfig: Withable, Equatable {
     /// App bundle IDs whose windows should float by default.
+    var appIds: [String] = []
+}
+
+struct ScratchpadConfig: Withable, Equatable {
+    /// App bundle IDs whose floating windows are scratchpad members automatically.
     var appIds: [String] = []
 }
 
