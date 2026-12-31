@@ -161,6 +161,8 @@ import XCTest
         )
         XCTAssertEqual(frame, expected) // lastFloatingSize fallback, not the parking rect
         XCTAssertTrue(rectIsInside(expected, monitor.visibleRect))
+        // The corner-parked state is cleared, so a later refresh's unhideFromCorner() cannot overwrite the rect.
+        XCTAssertFalse(slackWindow.isHiddenInCorner)
         XCTAssertNil(ScratchpadManager.shared.windowPositions[slackWindow.windowId])
     }
 

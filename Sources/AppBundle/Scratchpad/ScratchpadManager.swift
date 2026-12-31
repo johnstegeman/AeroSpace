@@ -570,7 +570,8 @@ final class ScratchpadManager {
     func showMember(_ window: Window, origin: ScratchpadOrigin, event: String = "scratchpad.shown") async {
         let workspace = globalFocus.workspace
         let monitor = workspace.workspaceMonitorInfo
-        let currentRect = isHidden(window) ? nil : try? await window.getAxRect(.cancellable)
+        // Same rule as focusShownMemberOnFocusedWorkspace: only an on-screen rect is a position.
+        let currentRect: Rect? = hasReliableOnScreenRect(window) ? (try? await window.getAxRect(.cancellable)) : nil
         window.bindAsFloatingWindow(to: workspace)
         let target = targetRectForShow(
             window: window,
@@ -600,6 +601,11 @@ final class ScratchpadManager {
             // A member parked at the hideInCorner corner (e.g. on a workspace that is not visible) has a
             // parking rect as its AX rect: never treat that as its position, fall back to lastFloatingSize.
             let currentRect: Rect? = hasReliableOnScreenRect(window) ? (try? await window.getAxRect(.cancellable)) : nil
+            // Drop the corner-parked state before moving the window on screen, so the next refresh's
+            // unhideFromCorner() cannot overwrite the rect computed by targetRectForShow below.
+            if window.isHiddenInCorner {
+                window.clearHiddenInCornerStateWithoutApplyingFrame()
+            }
             window.bindAsFloatingWindow(to: workspace)
             hiddenWindowIds.remove(window.windowId)
             let target = targetRectForShow(
