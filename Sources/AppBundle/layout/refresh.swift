@@ -43,6 +43,7 @@ func runHeavyCompleteRefreshSession(
             await refreshModel_nonCancellable()
             try await refresh()
             await gcMonitors()
+            await ScratchpadManager.shared.handleNativeActivationAfterRefresh()
 
             updateTrayText()
             SecureInputPanel.shared.refresh()

@@ -32,6 +32,11 @@ final class ScratchpadManager {
     var memberFocusRecency: [OpaqueWindowId] = []
     /// Test hook for the Finder fallback. When nil, the real Finder is activated outside unit tests.
     var activateFinderForTests: (() -> Void)? = nil
+    /// When the most recent window was closed. Time-based, not cleared per refresh session, so a
+    /// cancelled refresh cannot lose the close suppression.
+    var lastWindowClosedAt: Date? = nil
+    /// Any-window close suppresses scratchpad summon on close-induced native activation for this long.
+    var closeSuppressionInterval: TimeInterval = 0.5
 
     init(store: ScratchpadStore = .shared) {
         self.store = store
@@ -43,6 +48,7 @@ final class ScratchpadManager {
         excludedWindowIds = []
         windowPositions = [:]
         memberFocusRecency = []
+        lastWindowClosedAt = nil
     }
 
     func isHidden(_ window: Window) -> Bool {
@@ -186,6 +192,46 @@ final class ScratchpadManager {
         } else if !isUnitTest {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
         }
+    }
+
+    // MARK: - Native activation interception
+
+    /// Records that any window was closed at `date`. Used to suppress scratchpad summon when the
+    /// close makes macOS activate a hidden scratchpad window.
+    func noteWindowClosed(_: Window, at date: Date = Date()) {
+        lastWindowClosedAt = date
+    }
+
+    /// Called only by the complete refresh session, after `refresh()`/`gcMonitors`. When macOS
+    /// activates a scratchpad-hidden window (e.g. a Dock click), either redirect focus to a visible
+    /// window of the app, or summon its hidden members when it has no visible window. A close-induced
+    /// hidden activation is suppressed for `closeSuppressionInterval` and consumes the id change.
+    @discardableResult
+    func handleNativeActivationAfterRefresh(now: Date = Date()) async -> Bool {
+        guard let nativeFocused = try? await getNativeFocusedWindow(.cancellable) else { return false }
+        guard nativeFocused.windowId != lastKnownNativeFocusedWindowId else { return false }
+        guard isHidden(nativeFocused) else { return false }
+        if let closedAt = lastWindowClosedAt, now.timeIntervalSince(closedAt) <= closeSuppressionInterval {
+            // Consume the close-induced jump so a later refresh with no focus change is a no-op, and
+            // move focus to a real window (or Finder).
+            lastKnownNativeFocusedWindowId = nativeFocused.windowId
+            focusNonScratchpadWindow()
+            return false
+        }
+        guard let bundleId = nativeFocused.app.rawAppBundleId else { return false }
+        if let visible = mostRecentShownMember(forApp: bundleId)
+            ?? appWindows(bundleId: bundleId).first(where: { !isHidden($0) })
+        {
+            _ = visible.focusWindow()
+            visible.nativeFocus()
+            return true
+        }
+        await showHiddenMembers(forApp: bundleId, origin: .dock)
+        if let shown = mostRecentShownMember(forApp: bundleId) {
+            _ = shown.focusWindow()
+            shown.nativeFocus()
+        }
+        return true
     }
 
     // MARK: - Show / toggle / summon

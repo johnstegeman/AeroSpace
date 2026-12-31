@@ -14,6 +14,11 @@ func updateFocusCache(_ nativeFocused: Window?) {
     if nativeFocused?.parent is MacosPopupWindowsContainer {
         return
     }
+    // Scratchpad-hidden windows are never focused by AeroSpace. A lagging native focus on one must
+    // not be recorded as the native focused id; the post-refresh interception handles it instead.
+    if let nativeFocused, ScratchpadManager.shared.isHidden(nativeFocused) {
+        return
+    }
 
     if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
         _ = nativeFocused?.focusWindow()
