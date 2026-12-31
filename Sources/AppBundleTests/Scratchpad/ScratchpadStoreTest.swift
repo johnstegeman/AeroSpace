@@ -54,4 +54,19 @@ import Testing
         #expect(ScratchpadStore(storageURL: url).fallback(bundleId: "com.granola.app", setupKey: uk, excludingMonitorTopLeft: ultra.rect.topLeftCorner) == nil)
         #expect(ScratchpadStore(storageURL: url).fallback(bundleId: "com.granola.app", setupKey: uk, excludingMonitorTopLeft: Point(x: 9, y: 9))?.rect == rU)
     }
+    @Test func fallbackCarriesOverFromAnotherSetupEvenAtSameMonitorOrigin() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("scratchpad-store-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = ScratchpadStore(storageURL: url)
+        let laptop = FakeMonitor.standard
+        let ultra = FakeMonitor.ultrawide
+        let laptopKey = ScratchpadStore.setupKey(monitors: [laptop])
+        let ultraKey = ScratchpadStore.setupKey(monitors: [ultra])
+        let rL = Rect(topLeftX: 10, topLeftY: 20, width: 800, height: 600)
+        store.remember(rL, bundleId: "com.granola.app", monitor: laptop, setupKey: laptopKey)
+        // Both setups have a primary display at (0,0): the other setup's entry must still carry over
+        #expect(store.fallback(bundleId: "com.granola.app", setupKey: ultraKey, excludingMonitorTopLeft: Point.zero)?.rect == rL)
+        // The same-setup branch still excludes the focused monitor's own entry
+        #expect(store.fallback(bundleId: "com.granola.app", setupKey: laptopKey, excludingMonitorTopLeft: Point.zero) == nil)
+    }
 }

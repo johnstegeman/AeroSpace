@@ -61,8 +61,11 @@ final class ScratchpadStore {
 
     /// The position to fall back to when nothing is saved for the requested monitor in the
     /// requested setup: the most recently updated entry for the bundle on another monitor in the
-    /// same setup, else the most recently updated entry from any other setup. Never returns the
-    /// entry saved on `excludingMonitorTopLeft` itself.
+    /// same setup, else the most recently updated entry from any other setup. The same-setup
+    /// branch never returns the entry saved on `excludingMonitorTopLeft` itself. Entries from
+    /// other setups are not filtered by monitor: a single-display setup has its primary monitor
+    /// at (0,0), the same top-left as the focused monitor, and its position is exactly what has
+    /// to be carried over.
     func fallback(bundleId: String, setupKey: String, excludingMonitorTopLeft: Point) -> SavedScratchpadPosition? {
         let excludedKey = Self.monitorKey(excludingMonitorTopLeft)
         let sameSetup = (data[setupKey]?[bundleId] ?? [:])
@@ -74,7 +77,7 @@ final class ScratchpadStore {
         var otherSetups: [SavedScratchpadPosition] = []
         for (key, bundles) in data where key != setupKey {
             guard let entries = bundles[bundleId] else { continue }
-            for (monitorKey, position) in entries where monitorKey != excludedKey {
+            for (_, position) in entries {
                 otherSetups.append(position)
             }
         }
