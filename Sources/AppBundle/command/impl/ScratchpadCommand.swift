@@ -13,6 +13,12 @@ struct ScratchpadCommand: Command {
                 return .succ
             case .move:
                 return await move(env, io)
+            case .show:
+                return await show(env, io)
+            case .toggle:
+                return await toggle(env, io)
+            case .summon:
+                return await summon(env, io)
             default:
                 return .fail(io.err("scratchpad: not implemented"))
         }
@@ -39,5 +45,29 @@ struct ScratchpadCommand: Command {
         manager.explicitMemberIds.insert(window.windowId)
         _ = await manager.hideMember(window, origin: origin, event: "scratchpad.moved")
         return .succ
+    }
+
+    @MainActor
+    private func show(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
+        guard let appId = args.appId else { return .fail(io.err("scratchpad: <bundle-id> is mandatory")) }
+        let manager = ScratchpadManager.shared
+        return report(await manager.showApp(appId, origin: manager.resolvedOrigin(env)), appId: appId, io: io)
+    }
+
+    @MainActor
+    private func toggle(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
+        guard let appId = args.appId else { return .fail(io.err("scratchpad: <bundle-id> is mandatory")) }
+        return report(await ScratchpadManager.shared.toggleApp(appId, origin: .toggle), appId: appId, io: io)
+    }
+
+    @MainActor
+    private func summon(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
+        guard let appId = args.appId else { return .fail(io.err("scratchpad: <bundle-id> is mandatory")) }
+        return report(await ScratchpadManager.shared.summonApp(appId, origin: .summon), appId: appId, io: io)
+    }
+
+    @MainActor
+    private func report(_ result: BinaryExitCode, appId: String, io: CmdIo) -> BinaryExitCode {
+        result.rawValue == EXIT_CODE_ZERO ? .succ : .fail(io.err("scratchpad: no member windows for \(appId)"))
     }
 }

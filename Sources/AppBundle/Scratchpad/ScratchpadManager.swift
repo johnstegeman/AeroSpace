@@ -28,6 +28,8 @@ final class ScratchpadManager {
     var explicitMemberIds: Set<OpaqueWindowId> = []
     var excludedWindowIds: Set<OpaqueWindowId> = []
     var windowPositions: [OpaqueWindowId: [String: Rect]] = [:]
+    /// Most recently shown or focused member windows, most recent first.
+    var memberFocusRecency: [OpaqueWindowId] = []
     /// Test hook for the Finder fallback. When nil, the real Finder is activated outside unit tests.
     var activateFinderForTests: (() -> Void)? = nil
 
@@ -40,6 +42,7 @@ final class ScratchpadManager {
         explicitMemberIds = []
         excludedWindowIds = []
         windowPositions = [:]
+        memberFocusRecency = []
     }
 
     func isHidden(_ window: Window) -> Bool {
@@ -183,6 +186,187 @@ final class ScratchpadManager {
         } else if !isUnitTest {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
         }
+    }
+
+    // MARK: - Show / toggle / summon
+
+    /// Records that a shown member window got focus, so toggle can focus the most recent one.
+    func noteFocusedMember(_ window: Window?) {
+        guard let window, isMember(window), !isHidden(window) else { return }
+        memberFocusRecency.removeAll { $0 == window.windowId }
+        memberFocusRecency.insert(window.windowId, at: 0)
+    }
+
+    /// The most recent shown act-able member of an app, falling back to the lowest raw window id.
+    func mostRecentShownMember(forApp bundleId: String) -> Window? {
+        let shown = actableMembers(forApp: bundleId).filter { !isHidden($0) }
+        for id in memberFocusRecency {
+            if let window = shown.first(where: { $0.windowId == id }) {
+                return window
+            }
+        }
+        return shown.min { $0.windowId.rawId < $1.windowId.rawId }
+    }
+
+    /// The rect to restore a member window to when showing it on `monitor`.
+    /// Precedence: per-window position for this setup, saved per-app entry for this monitor,
+    /// carried-over per-app fallback, and finally the window's current frame. Never writes the store.
+    func targetRectForShow(
+        window: Window,
+        bundleId: String,
+        monitor: MonitorInfo,
+        setupKey: String,
+        currentRect: Rect? = nil,
+    ) -> Rect {
+        let visibleRect = monitor.visibleRect
+        if let rect = windowPositions[window.windowId]?[setupKey] {
+            return clampedRect(rect, into: visibleRect)
+        }
+        if let saved = store.saved(bundleId: bundleId, setupKey: setupKey, monitorTopLeft: monitor.rect.topLeftCorner) {
+            return clampedRect(saved.rect, into: visibleRect)
+        }
+        if let fallback = store.fallback(bundleId: bundleId, setupKey: setupKey, excludingMonitorTopLeft: monitor.rect.topLeftCorner) {
+            return clampedRect(carriedRect(fallback, onto: visibleRect), into: visibleRect)
+        }
+        if let currentRect = currentRect ?? currentAxRectForShow(window) {
+            return clampedRect(currentRect, into: visibleRect)
+        }
+        let size = window.lastFloatingSize ?? visibleRect.size
+        return clampedRect(
+            Rect(topLeftX: visibleRect.minX, topLeftY: visibleRect.minY, width: size.width, height: size.height),
+            into: visibleRect,
+        )
+    }
+
+    /// Binds a member window floating into the focused workspace, unparks it at its remembered rect
+    /// on the focused monitor and focuses it.
+    func showMember(_ window: Window, origin: ScratchpadOrigin, event: String = "scratchpad.shown") async {
+        let workspace = globalFocus.workspace
+        let monitor = workspace.workspaceMonitorInfo
+        let currentRect = try? await window.getAxRect(.cancellable)
+        window.bindAsFloatingWindow(to: workspace)
+        hiddenWindowIds.remove(window.windowId)
+        let target = targetRectForShow(
+            window: window,
+            bundleId: window.app.rawAppBundleId ?? "",
+            monitor: monitor,
+            setupKey: currentSetupKey(),
+            currentRect: currentRect,
+        )
+        unparkWindow(window, to: target, on: monitor)
+        noteFocusedMember(window)
+        telemetryLog(event, payload: scratchpadTelemetryPayload(
+            appBundleId: window.app.rawAppBundleId,
+            windowId: window.windowId,
+            origin: origin,
+        ))
+        _ = window.focusWindow()
+        window.nativeFocus()
+    }
+
+    /// Focuses an already shown member. A member sitting on another workspace is moved to the focused
+    /// workspace and focused monitor without switching workspaces.
+    func focusShownMemberOnFocusedWorkspace(_ window: Window) async {
+        let workspace = globalFocus.workspace
+        if window.nodeWorkspace !== workspace {
+            let monitor = workspace.workspaceMonitorInfo
+            let currentRect = try? await window.getAxRect(.cancellable)
+            window.bindAsFloatingWindow(to: workspace)
+            hiddenWindowIds.remove(window.windowId)
+            let target = targetRectForShow(
+                window: window,
+                bundleId: window.app.rawAppBundleId ?? "",
+                monitor: monitor,
+                setupKey: currentSetupKey(),
+                currentRect: currentRect,
+            )
+            unparkWindow(window, to: target, on: monitor)
+        }
+        noteFocusedMember(window)
+        _ = window.focusWindow()
+        window.nativeFocus()
+    }
+
+    /// Shows every currently hidden member of an app. Returns how many windows were shown.
+    @discardableResult
+    func showHiddenMembers(forApp bundleId: String, origin: ScratchpadOrigin) async -> Int {
+        let hidden = actableMembers(forApp: bundleId).filter { isHidden($0) }
+        for window in hidden {
+            await showMember(window, origin: origin, event: "scratchpad.shown")
+        }
+        return hidden.count
+    }
+
+    /// `scratchpad show`: show all hidden members, else focus the most recent shown member.
+    func showApp(_ bundleId: String, origin: ScratchpadOrigin) async -> BinaryExitCode {
+        await revealApp(bundleId, origin: origin)
+    }
+
+    /// `scratchpad summon`: show hidden members or focus the most recent shown member. Never hides.
+    func summonApp(_ bundleId: String, origin: ScratchpadOrigin) async -> BinaryExitCode {
+        await revealApp(bundleId, origin: origin)
+    }
+
+    /// `scratchpad toggle`: any hidden -> show them; none focused -> focus most recent shown;
+    /// otherwise hide all members. With no act-able members, focus a tiled window of the app instead.
+    func toggleApp(_ bundleId: String, origin: ScratchpadOrigin) async -> BinaryExitCode {
+        let members = actableMembers(forApp: bundleId)
+        if members.isEmpty {
+            guard let tiled = appWindows(bundleId: bundleId).first(where: { $0.parent is TilingContainer }) else {
+                return .fail
+            }
+            _ = tiled.focusWindow()
+            tiled.nativeFocus()
+            return .succ
+        }
+        let hidden = members.filter { isHidden($0) }
+        if !hidden.isEmpty {
+            for window in hidden {
+                await showMember(window, origin: origin, event: "scratchpad.shown")
+            }
+            return .succ
+        }
+        let focusedWindowId = globalFocus.windowOrNil?.windowId
+        if !members.contains(where: { $0.windowId == focusedWindowId }) {
+            guard let recent = mostRecentShownMember(forApp: bundleId) else { return .fail }
+            await focusShownMemberOnFocusedWorkspace(recent)
+            return .succ
+        }
+        for window in members {
+            _ = await hideMember(window, origin: origin, event: "scratchpad.hidden")
+        }
+        return .succ
+    }
+
+    private func revealApp(_ bundleId: String, origin: ScratchpadOrigin) async -> BinaryExitCode {
+        if await showHiddenMembers(forApp: bundleId, origin: origin) > 0 {
+            return .succ
+        }
+        guard let member = mostRecentShownMember(forApp: bundleId) else { return .fail }
+        await focusShownMemberOnFocusedWorkspace(member)
+        return .succ
+    }
+
+    private func clampedRect(_ rect: Rect, into visibleRect: Rect) -> Rect {
+        let (topLeft, size) = clampFloatingWindowRect(rect, into: visibleRect)
+        return Rect(topLeftX: topLeft.x, topLeftY: topLeft.y, width: size.width, height: size.height)
+    }
+
+    /// Carries a saved position's relative position on its saved monitor over to `target`.
+    private func carriedRect(_ saved: SavedScratchpadPosition, onto target: Rect) -> Rect {
+        let relativeX = saved.monitorWidth == 0 ? 0 : (saved.topLeft.x - saved.monitorTopLeft.x) / saved.monitorWidth
+        let relativeY = saved.monitorHeight == 0 ? 0 : (saved.topLeft.y - saved.monitorTopLeft.y) / saved.monitorHeight
+        return Rect(
+            topLeftX: target.topLeftX + relativeX * target.width,
+            topLeftY: target.topLeftY + relativeY * target.height,
+            width: saved.width,
+            height: saved.height,
+        )
+    }
+
+    private func currentAxRectForShow(_ window: Window) -> Rect? {
+        guard let macWindow = window as? MacWindow else { return nil }
+        return macWindow.macApp.getAxRectForTermination(macWindow.windowId)
     }
 
     private func isZoomApp(_ window: Window) -> Bool {
