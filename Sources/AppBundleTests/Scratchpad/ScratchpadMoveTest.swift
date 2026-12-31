@@ -35,8 +35,8 @@ import XCTest
         let rect = try await w1.getAxRect(.cancellable)
         let parked = try XCTUnwrap(rect)
         let expectedCorner = Point(
-            x: FakeMonitor.ultrawide.visibleRect.bottomRightCorner.x + 1,
-            y: FakeMonitor.ultrawide.visibleRect.bottomRightCorner.y + 1
+            x: FakeMonitor.ultrawide.visibleRect.bottomRightCorner.x - 1,
+            y: FakeMonitor.ultrawide.visibleRect.bottomRightCorner.y - 1
         )
         XCTAssertEqual(parked.topLeftCorner, expectedCorner)
         XCTAssertEqual(parked.size, CGSize(width: 400, height: 300))
@@ -105,7 +105,7 @@ import XCTest
         let manager = ScratchpadManager.shared
         XCTAssertEqual(
             manager.parkOrigin(for: normal, monitor: monitor, monitors: monitors, size: size),
-            monitor.visibleRect.bottomRightCorner + Point(x: 1, y: 1)
+            monitor.visibleRect.bottomRightCorner - Point(x: 1, y: 1)
         )
         XCTAssertEqual(
             manager.parkOrigin(for: zoom, monitor: monitor, monitors: monitors, size: size),

@@ -152,7 +152,7 @@ final class ScratchpadManager {
                 return monitor.visibleRect.bottomLeftCorner + onePixelOffset + Point(x: -size.width, y: 0)
             case .bottomRightCorner:
                 let onePixelOffset: Point = isZoomApp(window) ? .zero : Point(x: 1, y: 1)
-                return monitor.visibleRect.bottomRightCorner + onePixelOffset
+                return monitor.visibleRect.bottomRightCorner - onePixelOffset
         }
     }
 
